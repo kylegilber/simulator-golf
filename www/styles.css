@@ -1,0 +1,13 @@
+@font-face {
+  font-family: "Yuyu";
+  src: url('fonts/Yuyu-Regular.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Yuyu Short";
+  src: url('fonts/YuyuShort-Regular.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+}
