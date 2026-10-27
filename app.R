@@ -2,6 +2,21 @@ library(shiny)
 library(dplyr)
 library(data.table)
 library(stringr)
+library(ggplot2)
+library(showtext)
+library(sysfonts)
+
+font_add(
+  family = "Yuyu",
+  regular = "www/fonts/Yuyu-Regular.ttf"
+)
+
+font_add(
+  family = "Yuyu Short",
+  regular = "www/fonts/YuyuShort-Regular.ttf"
+)
+
+showtext_auto()
 
 round_data <- fread(file = "tournament_scorecard_data.csv")
 shot_data <- fread(file = "shot_data.csv") %>% 
@@ -57,7 +72,6 @@ combo_rounds <- combo_rounds %>%
 
 combo_handicap <- round(mean(combo_rounds$Differential), 1)
 
-### MERGE WITH ROUND DATA
 holeouts <- shot_data %>% 
   filter(
     `Starting Lie` != "Green",
@@ -66,6 +80,7 @@ holeouts <- shot_data %>%
     !near(Spin, 0),
     !near(`Roll (yd)`, `Total Distance (yd)`)
   )
+  
 
 n <- nrow(holeouts)
 side <- max(1, ceiling(sqrt(n)))
@@ -103,19 +118,9 @@ ui <- fluidPage(
   tags$head(
     
     tags$link(
-      rel = "preconnect",
-      href = "https://fonts.googleapis.com"
-    ),
-    
-    tags$link(
-      rel = "preconnect",
-      href = "https://fonts.gstatic.com",
-      crossorigin = "anonymous"
-    ),
-    
-    tags$link(
       rel = "stylesheet",
-      href = "https://fonts.googleapis.com/css2?family=Yuyu+Short&display=swap"
+      type = "text/css",
+      href = "styles.css"
     ),
     
     tags$style(HTML(
@@ -128,10 +133,6 @@ ui <- fluidPage(
           --accent: {colors$accent};
         }}"
       ),"
-        .yuyu-short-regular {
-          font-family: 'Yuyu Short', sans-serif;
-          font-style: normal;
-        }
         
         body {
           background-color: var(--primary) !important;
@@ -161,36 +162,43 @@ ui <- fluidPage(
         }
         
         .card-header {
+          font-family: 'Yuyu Short', sans-serif;
           font-size: 5.3rem;
           margin: 0.6rem;
         }
         
         .card-subheader {
+          font-family: 'Yuyu Short', sans-serif;
           font-size: 3.1rem;
           margin: 0.6rem;
         }
         
         .card-text {
+          font-family: 'Yuyu Short', sans-serif;
           font-size: 2.9rem;
           margin: 0;
         }
         
         .card-num {
+          font-family: 'Yuyu Short', sans-serif;
           font-size: 3.1rem;
           margin: 0;
         }
         
         .table-text {
+          font-family: 'Yuyu Short', sans-serif;
           font-size: 2.3rem;
           margin: 0;
         }
         
         .grid-title {
+          font-family: 'Yuyu Short', sans-serif;
           font-size: 3.1rem;
           margin: 1rem;
         }
         
         .level-text {
+          font-family: 'Yuyu Short', sans-serif;
           font-size: 2.2rem;
           margin: 0;
           padding: 0.5rem;
@@ -326,16 +334,16 @@ ui <- fluidPage(
         width = 3,
         div(
           class = "card",
-          h2("Handicap", class = "yuyu-short-regular card-header"),
+          h2("Handicap", class = "card-header"),
           
           actionButton(
             "cmb_hndcp_btn",
             div(
               class = "card-row",
-              p("COMBO", class = "yuyu-short-regular card-text"),
+              p("COMBO", class = "card-text"),
               div(
                 class = "text-box",
-                p(combo_handicap, class = "yuyu-short-regular card-num")
+                p(combo_handicap, class = "card-num")
               )),
             class = "card-btn"
           ),
@@ -344,10 +352,10 @@ ui <- fluidPage(
             "pr3_hndcp_btn",
             div(
               class = "card-row",
-              p("PAR 3", class = "yuyu-short-regular card-text"),
+              p("PAR 3", class = "card-text"),
               div(
                 class = "text-box",
-                p(par3_handicap, class = "yuyu-short-regular card-num")
+                p(par3_handicap, class = "card-num")
               )),
             class = "card-btn"
           )
@@ -359,7 +367,7 @@ ui <- fluidPage(
           class = "card",
           div(
             class = "card-title-row",
-            h2("Round History", class = "yuyu-short-regular card-header"),
+            h2("Round History", class = "card-header"),
             actionButton(
               "expand_history",
               NULL,
@@ -383,7 +391,7 @@ ui <- fluidPage(
                 "LONG: %.1f YD",
                 max(holeouts$`Starting Distance To Pin (yd)`)
               ),
-              class = "yuyu-short-regular level-text"
+              class = "level-text"
             ),
             actionButton(
               "expand_holes",
@@ -400,10 +408,14 @@ ui <- fluidPage(
             class = "grid-container",
             h3(
               paste(n, ifelse(n == 1, "HOLEOUT", "HOLEOUTS")),
-              class = "yuyu-short-regular grid-title"
+              class = "grid-title"
             )
           )
         )
+      ),
+      column(
+        width = 3,
+        uiOutput("handicap_card")
       )
     ),
     fluidRow(
@@ -468,7 +480,7 @@ server <- function(input, output) {
     }
     
     tags$table(
-      class = "rounds-table yuyu-short-regular table-text",
+      class = "rounds-table table-text",
       tags$thead(
         tags$tr(
           lapply(names(df), tags$th)
@@ -530,21 +542,23 @@ server <- function(input, output) {
     
     div(
       class = "card expanded-card",
-      h2("Holeouts", class = "yuyu-short-regular card-header"),
+      h2("Holeouts", class = "card-header"),
       make_table(holes, format = FALSE)
     )
   })
   
-  output$handicap_rounds <- renderUI({
-    req(selected_handicap())
-    
-    rounds <- if (selected_handicap() == "Combo") {
-      combo_rounds 
+  get_handicap_rounds <- function() {
+    if (selected_handicap() == "Combo") {
+      combo_rounds
     } else {
       par3_rounds
     }
+  }
+  
+  output$handicap_rounds <- renderUI({
+    req(selected_handicap())
     
-    rounds <- rounds %>% 
+    rounds <- get_handicap_rounds() %>% 
       select(
         EVENT = Tournament,
         DATE = Date,
@@ -556,13 +570,77 @@ server <- function(input, output) {
     
     div(
       class = "card expanded-card",
-      h2("Rounds Used", class = "yuyu-short-regular card-header"),
+      h2("Rounds Used", class = "card-header"),
       h3(
         paste(toupper(selected_handicap()), " HANDICAP"),
-        class = "yuyu-short-regular card-subheader"
+        class = "card-subheader"
       ),
       make_table(rounds)
     )
+  })
+  
+  output$handicap_card <- renderUI({
+    req(selected_handicap())
+    div(
+      class = "card",
+      div(
+        class = "grid-container",
+        plotOutput("handicap_plot")
+      )
+    )
+  })
+  
+  output$handicap_plot <- renderPlot(
+    bg = "transparent", {
+    
+    rounds <- get_handicap_rounds() %>% 
+      mutate(Date = as.Date(Date, format = "%m/%d/%Y"))
+    
+    ggplot(rounds, aes(x = Date, y = HCP)) + 
+      geom_step(linewidth = 1.5, color = colors$accent) + 
+      geom_point(size = 2, color = colors$tertiary) + 
+      scale_y_reverse(
+        breaks = seq(
+          floor(min(rounds$HCP, na.rm = TRUE)),
+          ceiling(max(rounds$HCP, na.rm = TRUE)),
+          by = 1
+        )
+      ) + 
+      ylab("HANDICAP") +
+      xlab("DATE") +
+      theme_minimal() + 
+      theme(
+        plot.background = element_rect(fill = "transparent", color = NA),
+        panel.background = element_rect(fill = "transparent", color = NA),
+        
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        
+        axis.line = element_line(
+          color = colors$tertiary,
+          linewidth = 1
+        ),
+        axis.ticks.y = element_line(
+          color = colors$tertiary,
+          linewidth = 1
+        ),
+        axis.text = element_text(
+          family = "Yuyu",
+          color = "#FFFFFF",
+          size = 26,
+        ),
+        axis.title = element_text(
+          family = "Yuyu",
+          color = "#FFFFFF",
+          size = 32
+        ),
+        axis.title.y = element_text(
+          margin = margin(r = 15)
+        ),
+        axis.title.x = element_text(
+          margin = margin(t = 15)
+        )
+      )
   })
 }
 
