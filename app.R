@@ -85,6 +85,14 @@ holeouts <- shot_data %>%
 n <- nrow(holeouts)
 side <- max(1, ceiling(sqrt(n)))
 
+### Filter out par3s
+teeshots <- shot_data %>% 
+  filter(
+    `Starting Lie` == "Tee",
+    `Finishing Lie` == "fairway",
+    `Starting Distance To Pin (yd)` > 220
+  )
+
 make_grid <- function(n) {
   total <- side^2
   cells <- lapply(seq_len(total), function(i) {
@@ -324,6 +332,7 @@ ui <- fluidPage(
         .grid-container {
           display: flex;
           justify-content: center;
+          text-align: center;
         }
     "))
   ),
@@ -413,6 +422,35 @@ ui <- fluidPage(
           )
         )
       ),
+      column(
+        width = 2,
+        div(
+          class = "card",
+          div(
+            class = "card-title-row",
+            h4(
+              sprintf(
+                "AVG: %.0f YD",
+                mean(teeshots$`Total Distance (yd)`, na.rm = TRUE)
+              ),
+              class = "level-text"
+            )
+          ),
+          div(
+            class = "grid-container",
+            h3(
+              sprintf(
+                "%.0f YD",
+                max(teeshots$`Total Distance (yd)`, na.rm = TRUE)
+              ),
+              tags$br(),
+              "LONG DRIVE",
+              class = "grid-title"
+            )
+          )
+        )
+      ),
+      
       column(
         width = 3,
         uiOutput("handicap_card")
