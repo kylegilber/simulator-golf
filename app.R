@@ -5,6 +5,7 @@ library(stringr)
 library(ggplot2)
 library(showtext)
 library(sysfonts)
+library(bslib)
 
 font_add(
   family = "Yuyu",
@@ -80,7 +81,7 @@ holeouts <- shot_data %>%
     !near(Spin, 0),
     !near(`Roll (yd)`, `Total Distance (yd)`)
   )
-  
+
 
 n <- nrow(holeouts)
 side <- max(1, ceiling(sqrt(n)))
@@ -114,14 +115,76 @@ make_grid <- function(n) {
 }
 
 colors <- list(
-  primary = "#000000",
+  primary = "#0D0C0D",
   secondary = "#1B1A1A",
-  tertiary = "#484745",
-  highlight = "#282928",
+  tertiary = "#383838",
+  highlight = "#2B2A2A",
   accent = "#246ED0"
 )
 
-ui <- fluidPage(
+handicap_card <- function() {
+  div(class = "card",
+      h2("Handicap", class = "card-header"),
+      actionButton(class = "card-btn",
+                   "cmb_hndcp_btn",
+                   div(class = "card-row",
+                       p("COMBO", class = "card-text"),
+                       div(class = "text-box",
+                           p(combo_handicap, class = "card-num")
+                       )
+                   )
+      ),
+      actionButton(class = "card-btn",
+                   "pr3_hndcp_btn",
+                   div(class = "card-row",
+                       p("PAR 3", class = "card-text"),
+                       div(class = "text-box",
+                           p(par3_handicap, class = "card-num")
+                       )
+                   )
+      )
+  )
+}
+
+history_card <- function() {
+  div(class = "card",
+      div(class = "card-title-row",
+          h2("Round History", class = "card-header"),
+          actionButton(class = "card-corner-btn",
+                       "expand_history",
+                       NULL,
+                       icon = icon("expand")
+          )
+      ),
+      uiOutput("recent_rounds")
+  )
+}
+
+holeout_card <- function() {
+  div(class = "card",
+      div(class = "card-title-row",
+          h4(class = "level-text",
+             sprintf(
+               "LONG: %.1f YD",
+               max(holeouts$`Starting Distance To Pin (yd)`)
+             )
+          ),
+          actionButton(class = "card-corner-btn",
+                       "expand_holes",
+                       NULL,
+                       icon = icon("ellipsis")
+          )
+      ),
+      div(class = "grid-container", make_grid(n)),
+      div(class = "grid-container",
+          h3(class = "grid-title",
+             paste(n, ifelse(n == 1, "HOLEOUT", "HOLEOUTS"))
+          )
+      )
+  )
+}
+
+ui <- page_fillable(
   
   tags$head(
     
@@ -140,329 +203,211 @@ ui <- fluidPage(
           --highlight: {colors$highlight};
           --accent: {colors$accent};
         }}"
-      ),"
-        
-        body {
-          background-color: var(--primary) !important;
-          letter-spacing: 0.1rem !important;
-        }
-        
-        .card {
-          width: 100%;
-          transition: all 0.3s ease;
-          background-color: var(--secondary);
-          border: 1px solid var(--tertiary);
-          border-radius: 10px;
-          padding: 1rem;
-          color: white;
-          margin-bottom: 1rem;
-        }
-        
-        .card.expanded {
-          width: 90vw;
-          min-height: 80vh;
-          position: fixed;
-          top: 5vh;
-          left: 5vw;
-          z-index: 1000;
-          background-color: car(--secondary);
-          overflow-y: auto;
-        }
-        
-        .card-header {
-          font-family: 'Yuyu Short', sans-serif;
-          font-size: 5.3rem;
-          margin: 0.6rem;
-        }
-        
-        .card-subheader {
-          font-family: 'Yuyu Short', sans-serif;
-          font-size: 3.1rem;
-          margin: 0.6rem;
-        }
-        
-        .card-text {
-          font-family: 'Yuyu Short', sans-serif;
-          font-size: 2.9rem;
-          margin: 0;
-        }
-        
-        .card-num {
-          font-family: 'Yuyu Short', sans-serif;
-          font-size: 3.1rem;
-          margin: 0;
-        }
-        
-        .table-text {
-          font-family: 'Yuyu Short', sans-serif;
-          font-size: 2.3rem;
-          margin: 0;
-        }
-        
-        .grid-title {
-          font-family: 'Yuyu Short', sans-serif;
-          font-size: 3.1rem;
-          margin: 1rem;
-        }
-        
-        .level-text {
-          font-family: 'Yuyu Short', sans-serif;
-          font-size: 2.2rem;
-          margin: 0;
-          padding: 0.5rem;
-        }
-        
-        .card-btn {
-          width: 100%;
-          background-color: var(--highlight);
-          border: none;
-          border-radius: 8px;
-          padding: 1rem;
-          color: white;
-          text-align: left;
-          margin-bottom: 1rem;
-        }
-        
-        .card-btn:hover,
-        .card-btn:focus {
-          background-color: var(--tertiary);
-          transition: background-color 0.2s ease;
-          border: inherit;
-          color: inherit;
-        }
-        
-        .card-btn:active {
-          background-color: var(--accent) !important;
-          border-color: var(--accent) !important;
-          outline: none !important;
-        }
-        
-        .card-corner-btn,
-        .card-corner-btn:focus {
-          background: transparent;
-          border: none;
-          color: white;
-          font-size: 2rem;
-          padding: 0.5rem;
-        }
-        
-        .card-corner-btn:hover {
-          background-color: var(--accent);
-        }
-        
-        .card-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          width: 100%;
-        }
-        
-        .card-title-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        }
-        
-        .text-box {
-          display: flex;
-          min-width: 6rem;
-          padding: .5rem 1rem;
-          border-radius: 8px;
-          background-color: var(--tertiary);
-          color: white;
-          font-size: 1rem;
-          align-items: center;
-          justify-content: center;
-        }
-        
-        .rounds-table {
-          width: 100%;
-          border-collapse: separate;
-        }
-        
-        .rounds-table tbody tr:nth-child(even) td {
-          background-color: var(--highlight);
-        }
-        
-        .rounds-table tbody td:first-child {
-          border-radius: 8px 0 0 8px;
-        }
-        
-        .rounds-table tbody td:last-child {
-          border-radius: 0 8px 8px 0;
-        }
-        
-        .rounds-table th {
-          text-align: left;
-          padding: 10px;
-        }
-        
-        .rounds-table td {
-          padding: 10px;
-        }
-        
-        .rounds-table tbody tr:hover td {
-          background-color: var(--accent);
-        }
-        
-        .waffle-grid {
-          display: grid;
-          grid-template-columns: repeat(5, 1fr);
-          gap: 4px;
-          width: fit-content;
-          transform: scaleY(-1);
-          padding: 2rem;
-        }
-        
-        .grid-cell {
-          width: 2rem;
-          height: 2rem;
-          border-radius: 4px;
-          transform: scaleY(-1);
-        }
-        
-        .grid-filled {
-          background-color: var(--accent);
-        }
-        
-        .grid-empty {
-          background-color: var(--highlight);
-        }
-        
-        .grid-container {
-          display: flex;
-          justify-content: center;
-          text-align: center;
-        }
-    "))
-  ),
-  
-  fluidPage(
-    fluidRow(
-      column(
-        width = 3,
-        div(
-          class = "card",
-          h2("Handicap", class = "card-header"),
-          
-          actionButton(
-            "cmb_hndcp_btn",
-            div(
-              class = "card-row",
-              p("COMBO", class = "card-text"),
-              div(
-                class = "text-box",
-                p(combo_handicap, class = "card-num")
-              )),
-            class = "card-btn"
-          ),
-          
-          actionButton(
-            "pr3_hndcp_btn",
-            div(
-              class = "card-row",
-              p("PAR 3", class = "card-text"),
-              div(
-                class = "text-box",
-                p(par3_handicap, class = "card-num")
-              )),
-            class = "card-btn"
-          )
-        )
-      ),
-      column(
-        width = 9,
-        div(
-          class = "card",
-          div(
-            class = "card-title-row",
-            h2("Round History", class = "card-header"),
-            actionButton(
-              "expand_history",
-              NULL,
-              icon = icon("expand"),
-              class = "card-corner-btn"
-            )
-          ),
-          uiOutput("recent_rounds")
-        )
-      )
-    ),
-    fluidRow(
-      column(
-        width = 2,
-        div(
-          class = "card",
-          div(
-            class = "card-title-row",
-            h4(
-              sprintf(
-                "LONG: %.1f YD",
-                max(holeouts$`Starting Distance To Pin (yd)`)
-              ),
-              class = "level-text"
-            ),
-            actionButton(
-              "expand_holes",
-              NULL,
-              icon = icon("ellipsis"),
-              class = "card-corner-btn"
-            )
-          ),
-          div(
-            class = "grid-container",
-            make_grid(n),
-          ),
-          div(
-            class = "grid-container",
-            h3(
-              paste(n, ifelse(n == 1, "HOLEOUT", "HOLEOUTS")),
-              class = "grid-title"
-            )
-          )
-        )
-      ),
-      column(
-        width = 2,
-        div(
-          class = "card",
-          div(
-            class = "card-title-row",
-            h4(
-              sprintf(
-                "AVG: %.0f YD",
-                mean(teeshots$`Total Distance (yd)`, na.rm = TRUE)
-              ),
-              class = "level-text"
-            )
-          ),
-          div(
-            class = "grid-container",
-            h3(
-              sprintf(
-                "%.0f YD",
-                max(teeshots$`Total Distance (yd)`, na.rm = TRUE)
-              ),
-              tags$br(),
-              "LONG DRIVE",
-              class = "grid-title"
-            )
-          )
-        )
       ),
       
-      column(
-        width = 3,
-        uiOutput("handicap_card")
-      )
-    ),
-    fluidRow(
-      column(
-        width = 12,
-        uiOutput("holeout_holes"),
-        uiOutput("handicap_rounds")
-      )
+      "body {
+        background-color: var(--primary) !important;
+        letter-spacing: 0.1rem !important;
+      }
+      
+      .card {
+        width: 100%;
+        transition: all 0.3s ease;
+        background-color: var(--secondary);
+        border: none !important;
+        border-radius: 10px;
+        padding: 1rem;
+        color: white;
+        margin-bottom: 1rem;
+      }
+      
+      .card.expanded {
+        width: 90vw;
+        min-height: 80vh;
+        position: fixed;
+        top: 5vh;
+        left: 5vw;
+        z-index: 1000;
+        background-color: car(--secondary);
+        overflow-y: auto;
+      }
+      
+      .card-header {
+        font-family: 'Yuyu Short', sans-serif;
+        font-size: 5rem;
+        margin: 0.4rem;
+        border-bottom: none !important;
+      }
+      
+      .card-subheader {
+        font-family: 'Yuyu Short', sans-serif;
+        font-size: 3.1rem;
+        margin: 0.6rem;
+      }
+      
+      .card-text {
+        font-family: 'Yuyu Short', sans-serif;
+        font-size: 2.9rem;
+        margin: 0;
+      }
+      
+      .card-num {
+        font-family: 'Yuyu Short', sans-serif;
+        font-size: 3.1rem;
+        margin: 0;
+      }
+      
+      .table-text {
+        font-family: 'Yuyu Short', sans-serif;
+        font-size: 2.3rem;
+        margin: 0;
+      }
+      
+      .grid-title {
+        font-family: 'Yuyu Short', sans-serif;
+        font-size: 3.1rem;
+        margin: 1rem;
+      }
+      
+      .level-text {
+        font-family: 'Yuyu Short', sans-serif;
+        font-size: 2.2rem;
+        margin: 0;
+        padding: 0.5rem;
+      }
+      
+      .card-btn {
+        width: 100%;
+        background-color: var(--highlight);
+        border: none;
+        border-radius: 8px;
+        padding: 1rem;
+        color: white;
+        text-align: left;
+        margin-bottom: 1rem;
+      }
+      
+      .card-btn:hover,
+      .card-btn:focus {
+        background-color: var(--tertiary);
+        transition: background-color 0.2s ease;
+        border: inherit;
+        color: inherit;
+      }
+      
+      .card-btn:active {
+        background-color: var(--accent) !important;
+        outline: none !important;
+      }
+      
+      .card-corner-btn,
+      .card-corner-btn:focus {
+        background: transparent;
+        border: none;
+        color: white;
+        font-size: 2rem;
+        padding: 0.5rem;
+      }
+      
+      .card-corner-btn:hover {
+        background-color: var(--accent);
+      }
+      
+      .card-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+      }
+      
+      .card-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      }
+      
+      .text-box {
+        display: flex;
+        min-width: 6rem;
+        padding: .5rem 1rem;
+        border-radius: 8px;
+        background-color: var(--tertiary);
+        color: white;
+        font-size: 1rem;
+        align-items: center;
+        justify-content: center;
+      }
+      
+      .rounds-table {
+        width: 100%;
+      }
+      
+      .rounds-table th,
+      .rounds-table td {
+        padding: 10px;
+      }
+      
+      .rounds-table th {
+        text-align: left;
+      }
+      
+      .rounds-table tbody tr:nth-child(even) td {
+        background-color: var(--highlight);
+      }
+      
+      .rounds-table tbody tr:hover td {
+        background-color: var(--accent);
+      }
+      
+      .rounds-table tbody td:first-child {
+        border-radius: 8px 0 0 8px;
+      }
+      
+      .rounds-table tbody td:last-child {
+        border-radius: 0 8px 8px 0;
+      }
+      
+      .waffle-grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 4px;
+        width: fit-content;
+        transform: scaleY(-1);
+        padding: 2rem;
+      }
+      
+      .grid-cell {
+        width: 2rem;
+        height: 2rem;
+        border-radius: 4px;
+        transform: scaleY(-1);
+      }
+      
+      .grid-filled {
+        background-color: var(--accent);
+      }
+      
+      .grid-empty {
+        background-color: var(--highlight);
+      }
+      
+      .grid-container {
+        display: flex;
+        justify-content: center;
+        text-align: center;
+      }")
     )
+  ),
+  
+  layout_columns(
+    col_widths = c(3, 3),
+    handicap_card(),
+    holeout_card()
+  ),
+  
+  layout_columns(
+    col_widths = 9,
+    history_card()
   )
 )
 
@@ -536,7 +481,7 @@ server <- function(input, output) {
       )
     )
   }
-  
+
   output$recent_rounds <- renderUI({
     rounds <- round_data %>%
       arrange(desc(Date)) %>% 
@@ -554,10 +499,9 @@ server <- function(input, output) {
       rounds <- rounds %>% 
         slice_head(n = 4)
     }
-    
     make_table(rounds)
   })
-  
+
   output$holeout_holes <- renderUI({
     req(expand_holes())
     
@@ -584,7 +528,7 @@ server <- function(input, output) {
       make_table(holes, format = FALSE)
     )
   })
-  
+
   get_handicap_rounds <- function() {
     if (selected_handicap() == "Combo") {
       combo_rounds
@@ -592,7 +536,7 @@ server <- function(input, output) {
       par3_rounds
     }
   }
-  
+
   output$handicap_rounds <- renderUI({
     req(selected_handicap())
     
@@ -616,7 +560,7 @@ server <- function(input, output) {
       make_table(rounds)
     )
   })
-  
+
   output$handicap_card <- renderUI({
     req(selected_handicap())
     div(
@@ -630,7 +574,7 @@ server <- function(input, output) {
   
   output$handicap_plot <- renderPlot(
     bg = "transparent", {
-    
+      
     rounds <- get_handicap_rounds() %>% 
       mutate(Date = as.Date(Date, format = "%m/%d/%Y"))
     
