@@ -6,6 +6,7 @@ library(ggplot2)
 library(showtext)
 library(sysfonts)
 library(bslib)
+library(tidyr)
 
 font_add(
   family = "Yuyu",
@@ -19,28 +20,26 @@ font_add(
 
 showtext_auto()
 
-round_data <- fread(file = "tournament_scorecard_data.csv")
-shot_data <- fread(file = "shot_data.csv") %>% 
+lie_map <- c(
+  concrete = "Concrete",
+  deeprough = "Deep",
+  fairway = "Fairway",
+  green = "Green",
+  pinestraw = "Pine",
+  rough = "Rough",
+  sand = "Sand",
+  semirough = "Semi",
+  tee = "Tee"
+)
+
+round_data <- fread("tournament_scorecard_data.csv")
+shot_data <- fread("shot_data.csv") %>% 
   mutate(
-    `Starting Lie` = factor(tolower(`Starting Lie`)),
+    `Starting Lie` = lie_map[`Starting Lie`],
     Date = format(as.POSIXct(Timestamp), "%m/%d/%Y")
   )
 
-lies <- c(
-  "Concrete",
-  "Deep",
-  "Fairway",
-  "Green",
-  "Pinestraw",
-  "Rough",
-  "Sand",
-  "Semi",
-  "Tee"
-)
-
-levels(shot_data$`Starting Lie`) <- lies
-
-round_data <- shot_data %>% 
+round_data <- shot_data %>%
   filter(Hole == 1, `Finishing Lie` == "holeCup") %>% 
   group_by(Tournament) %>% 
   arrange(Timestamp) %>% 
@@ -51,27 +50,68 @@ round_data <- shot_data %>%
   select(Date, Tournament, Round) %>% 
   left_join(round_data, by = c("Tournament", "Round")) %>% 
   arrange(desc(`Registration Data`)) %>% 
-  mutate(
-    Type = str_remove(Tour, " AutoPutt.*"),
-    Tournament = str_remove(Tournament, "\\[.*")
-  )
+  mutate(Tournament = str_remove(Tournament, "\\[.*"))
 
-par3_rounds <- round_data %>% 
-  filter(Tee == "Par3") %>% 
-  slice_head(n = 20) %>% 
-  slice_min(Differential, n = 8, with_ties = FALSE) %>% 
-  arrange(desc(`Registration Data`))
+colors <- list(
+  primary = "#0D0C0D",
+  secondary = "#1B1A1A",
+  tertiary = "#383838",
+  highlight = "#2B2A2A"
+)
 
-par3_handicap <- round(mean(par3_rounds$Differential), 1)
+# Detect regular vs autoputt
+autoputt <- all(
+  grepl("autoputt", round_data$Tour, ignore.case = TRUE),
+  na.rm = TRUE
+)
+
+if (autoputt) {
+  colors$accent <- "#246ED0"
+  colors$accent_dark <- "#123564"
+  round_data <- round_data %>% 
+    mutate(
+      Tour = str_remove(Tour, " AutoPutt.*")
+    )
+} else {
+  colors$accent <- "#D03F25"
+  colors$accent_dark <- "#641E12"
+}
+
+get_hcp_rounds <- function(rounds) {
+  data <- rounds %>% 
+    slice_head(n = 20)
+  
+  n_best <- min(8, max(4, floor(0.4 * nrow(data))))
+  
+  data %>% 
+    slice_min(
+      Differential,
+      n = n_best,
+      with_ties = FALSE
+    ) %>% 
+    arrange(desc(`Registration Data`))
+}
+
+calculate_hcp <- function(rounds) {
+  round(mean(rounds$Differential), 1)
+}
+
+par3_rounds <- round_data %>% filter(Tee == "Par3")
+par3_hcp_rounds <- get_hcp_rounds(par3_rounds)
+par3_hcp <- calculate_hcp(par3_hcp_rounds)
 
 combo_rounds <- round_data %>% 
-  filter(Tee != "Par3")
+  drop_na() %>% 
+  filter(
+    Tee != "Par3",
+    !grepl("autoputt", Tournament, ignore.case = TRUE),
+    !grepl("shamble", Tournament, ignore.case = TRUE),
+    !grepl("scramble", Tournament, ignore.case = TRUE)
+  )
+combo_hcp_rounds <- get_hcp_rounds(combo_rounds)
+combo_hcp <- calculate_hcp(combo_hcp_rounds)
 
-combo_rounds <- combo_rounds %>% 
-  slice_min(Differential, n = nrow(combo_rounds) %/% 2.3) %>% 
-  arrange(desc(`Registration Data`))
-
-combo_handicap <- round(mean(combo_rounds$Differential), 1)
+rm(lie_map, calculate_hcp, get_hcp_rounds)
 
 holeouts <- shot_data %>% 
   filter(
@@ -82,17 +122,8 @@ holeouts <- shot_data %>%
     !near(`Roll (yd)`, `Total Distance (yd)`)
   )
 
-
 n <- nrow(holeouts)
 side <- max(1, ceiling(sqrt(n)))
-
-### Filter out par3s
-teeshots <- shot_data %>% 
-  filter(
-    `Starting Lie` == "Tee",
-    `Finishing Lie` == "fairway",
-    `Starting Distance To Pin (yd)` > 220
-  )
 
 make_grid <- function(n) {
   total <- side^2
@@ -114,73 +145,101 @@ make_grid <- function(n) {
   )
 }
 
-colors <- list(
-  primary = "#0D0C0D",
-  secondary = "#1B1A1A",
-  tertiary = "#383838",
-  highlight = "#2B2A2A",
-  accent = "#246ED0"
-)
+theme_yuyu <- function() {
+  theme(
+    plot.background = element_rect(fill = "transparent", color = NA),
+    panel.background = element_rect(fill = "transparent", color = NA),
+    
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    
+    axis.line = element_line(
+      color = colors$tertiary,
+      linewidth = 1
+    ),
+    axis.ticks.y = element_line(
+      color = colors$tertiary,
+      linewidth = 1
+    ),
+    
+    axis.text = element_text(
+      family = "Yuyu",
+      color = "#FFFFFF",
+      size = 26
+    ),
+    axis.title = element_text(
+      family = "Yuyu",
+      color = "#FFFFFF",
+      size = 32
+    ),
+    axis.title.y = element_text(
+      margin = margin(r = 15)
+    ),
+    axis.title.x = element_text(
+      margin = margin(t = 15)
+    )
+  )
+}
 
 handicap_card <- function() {
   div(class = "card",
-      h2("Handicap", class = "card-header"),
-      actionButton(class = "card-btn",
-                   "cmb_hndcp_btn",
-                   div(class = "card-row",
-                       p("COMBO", class = "card-text"),
-                       div(class = "text-box",
-                           p(combo_handicap, class = "card-num")
-                       )
-                   )
-      ),
-      actionButton(class = "card-btn",
-                   "pr3_hndcp_btn",
-                   div(class = "card-row",
-                       p("PAR 3", class = "card-text"),
-                       div(class = "text-box",
-                           p(par3_handicap, class = "card-num")
-                       )
-                   )
+    h2("Handicap", class = "card-header"),
+    actionButton(class = "card-btn",
+      inputId = "cmb_hndcp_btn",
+      div(class = "card-row",
+        p("COMBO", class = "card-text"),
+        div(class = "text-box",
+          p(combo_hcp, class = "card-num")
+        )
       )
+    ),
+    actionButton(class = "card-btn",
+      inputId = "pr3_hndcp_btn",
+      div(class = "card-row",
+        p("PAR 3", class = "card-text"),
+        div(class = "text-box",
+          p(par3_hcp, class = "card-num")
+        )
+      )
+    )
   )
 }
 
 history_card <- function() {
   div(class = "card",
-      div(class = "card-title-row",
-          h2("Round History", class = "card-header"),
-          actionButton(class = "card-corner-btn",
-                       "expand_history",
-                       NULL,
-                       icon = icon("expand")
-          )
-      ),
-      uiOutput("recent_rounds")
+    div(class = "card-title-row",
+      h2("Round History", class = "card-header"),
+      actionButton(class = "card-corner-btn",
+        inputId = "expand_history",
+        NULL,
+        icon = icon("expand")
+      )
+    ),
+    uiOutput("recent_rounds")
   )
 }
 
 holeout_card <- function() {
   div(class = "card",
-      div(class = "card-title-row",
-          h4(class = "level-text",
-             sprintf(
-               "LONG: %.1f YD",
-               max(holeouts$`Starting Distance To Pin (yd)`)
-             )
-          ),
-          actionButton(class = "card-corner-btn",
-                       "expand_holes",
-                       NULL,
-                       icon = icon("ellipsis")
-          )
+    div(class = "card-title-row",
+      h4(class = "level-text",
+        sprintf(
+          "LONG: %.1f YD",
+          max(holeouts$`Starting Distance To Pin (yd)`)
+        )
       ),
-      div(class = "grid-container", make_grid(n)),
-      div(class = "grid-container",
-          h3(class = "grid-title",
-             paste(n, ifelse(n == 1, "HOLEOUT", "HOLEOUTS"))
-          )
+      actionButton(class = "card-corner-btn",
+        inputId = "expand_holes",
+        NULL,
+        icon = icon("ellipsis")
       )
+    ),
+    div(class = "grid-container", make_grid(n)),
+    div(class = "grid-container",
+      h3(class = "grid-title",
+        paste(n, ifelse(n == 1, "HOLEOUT", "HOLEOUTS"))
+      )
+    )
   )
 }
 
@@ -487,7 +546,7 @@ server <- function(input, output) {
       arrange(desc(Date)) %>% 
       select(
         EVENT = Tournament,
-        TOUR = Type,
+        TOUR = Tour,
         DATE = Date,
         ROUND = Round,
         SCORE = `Score (Gross)`,
@@ -561,6 +620,7 @@ server <- function(input, output) {
     )
   })
 
+  
   output$handicap_card <- renderUI({
     req(selected_handicap())
     div(
@@ -590,39 +650,8 @@ server <- function(input, output) {
       ) + 
       ylab("HANDICAP") +
       xlab("DATE") +
-      theme_minimal() + 
-      theme(
-        plot.background = element_rect(fill = "transparent", color = NA),
-        panel.background = element_rect(fill = "transparent", color = NA),
-        
-        panel.grid.major = element_blank(),
-        panel.grid.minor = element_blank(),
-        
-        axis.line = element_line(
-          color = colors$tertiary,
-          linewidth = 1
-        ),
-        axis.ticks.y = element_line(
-          color = colors$tertiary,
-          linewidth = 1
-        ),
-        axis.text = element_text(
-          family = "Yuyu",
-          color = "#FFFFFF",
-          size = 26,
-        ),
-        axis.title = element_text(
-          family = "Yuyu",
-          color = "#FFFFFF",
-          size = 32
-        ),
-        axis.title.y = element_text(
-          margin = margin(r = 15)
-        ),
-        axis.title.x = element_text(
-          margin = margin(t = 15)
-        )
-      )
+      theme_minimal() +
+      theme_yuyu()
   })
 }
 
