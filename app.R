@@ -20,6 +20,25 @@ font_add(
 
 showtext_auto()
 
+get_hcp_rounds <- function(rounds) {
+  data <- rounds %>% 
+    slice_head(n = 20)
+  
+  n_best <- min(8, max(4, floor(0.4 * nrow(data))))
+  
+  data %>% 
+    slice_min(
+      Differential,
+      n = n_best,
+      with_ties = FALSE
+    ) %>% 
+    arrange(desc(`Registration Data`))
+}
+
+calculate_hcp <- function(rounds) {
+  round(mean(rounds$Differential), 1)
+}
+
 lie_map <- c(
   concrete = "Concrete",
   deeprough = "Deep",
@@ -59,13 +78,16 @@ colors <- list(
   highlight = "#2B2A2A"
 )
 
-# Detect regular vs autoputt
 autoputt <- all(
-  grepl("autoputt", round_data$Tour, ignore.case = TRUE),
+  grepl(
+    "autoputt",
+    round_data$Tour[!is.na(round_data$Tour)],
+    ignore.case = TRUE
+  ),
   na.rm = TRUE
 )
 
-if (autoputt) {
+if (autoputt == TRUE) {
   colors$accent <- "#246ED0"
   colors$accent_dark <- "#123564"
   round_data <- round_data %>% 
@@ -75,25 +97,15 @@ if (autoputt) {
 } else {
   colors$accent <- "#D03F25"
   colors$accent_dark <- "#641E12"
-}
-
-get_hcp_rounds <- function(rounds) {
-  data <- rounds %>% 
-    slice_head(n = 20)
-  
-  n_best <- min(8, max(4, floor(0.4 * nrow(data))))
-  
-  data %>% 
-    slice_min(
-      Differential,
-      n = n_best,
-      with_ties = FALSE
-    ) %>% 
-    arrange(desc(`Registration Data`))
-}
-
-calculate_hcp <- function(rounds) {
-  round(mean(rounds$Differential), 1)
+  autoputt_rounds <- round_data %>% 
+    drop_na() %>% 
+    filter(
+      Tee != "Par3",
+      grepl("autoputt", Tournament, ignore.case = TRUE),
+      grepl("autoputt", Tour, ignore.case = TRUE)
+    )
+  autoputt_hcp_rounds <- get_hcp_rounds(autoputt_rounds)
+  autoputt_hcp <- calculate_hcp(autoputt_hcp_rounds)
 }
 
 par3_rounds <- round_data %>% filter(Tee == "Par3")
@@ -183,9 +195,9 @@ theme_yuyu <- function() {
 
 handicap_card <- function() {
   div(class = "card",
-    h2("Handicap", class = "card-header"),
+    h2("Handicap", class = "card-subheader"),
     actionButton(class = "card-btn",
-      inputId = "cmb_hndcp_btn",
+      inputId = "cmb_hcp_btn",
       div(class = "card-row",
         p("COMBO", class = "card-text"),
         div(class = "text-box",
@@ -194,14 +206,27 @@ handicap_card <- function() {
       )
     ),
     actionButton(class = "card-btn",
-      inputId = "pr3_hndcp_btn",
+      inputId = "pr3_hcp_btn",
       div(class = "card-row",
         p("PAR 3", class = "card-text"),
         div(class = "text-box",
           p(par3_hcp, class = "card-num")
         )
       )
-    )
+    ),
+    if (autoputt == FALSE) {
+      actionButton(class = "card-btn",
+        inputId = "autoptt_hcp_btn",
+        div(class = "card-row",
+          p("AUTOPUTT", class = "card-text"),
+          div(class = "text-box",
+            p(autoputt_hcp, class = "card-num")
+          )
+        )
+      )
+    } else {
+      div(class = "card-btn-placeholder")
+    }
   )
 }
 
@@ -271,6 +296,8 @@ ui <- page_fillable(
       
       .card {
         width: 100%;
+        aspect-ratio: 1 / 1;
+        align-self: flex-start;
         transition: all 0.3s ease;
         background-color: var(--secondary);
         border: none !important;
@@ -293,26 +320,28 @@ ui <- page_fillable(
       
       .card-header {
         font-family: 'Yuyu Short', sans-serif;
-        font-size: 5rem;
+        font-size: 4rem;
         margin: 0.4rem;
         border-bottom: none !important;
       }
       
       .card-subheader {
         font-family: 'Yuyu Short', sans-serif;
-        font-size: 3.1rem;
-        margin: 0.6rem;
+        font-size: 3.4rem;
+        border-bottom: none !important;
+        margin-left: 1rem;
       }
       
       .card-text {
         font-family: 'Yuyu Short', sans-serif;
-        font-size: 2.9rem;
+        font-size: 2.4rem;
         margin: 0;
+        padding-left: 0.5rem;
       }
       
       .card-num {
         font-family: 'Yuyu Short', sans-serif;
-        font-size: 3.1rem;
+        font-size: 2.2rem;
         margin: 0;
       }
       
@@ -340,10 +369,14 @@ ui <- page_fillable(
         background-color: var(--highlight);
         border: none;
         border-radius: 8px;
-        padding: 1rem;
         color: white;
         text-align: left;
+        padding: 0.8rem 1rem;
         margin-bottom: 1rem;
+      }
+      
+      .card-btn:last-child {
+        margin-bottom: 0rem;
       }
       
       .card-btn:hover,
@@ -357,6 +390,11 @@ ui <- page_fillable(
       .card-btn:active {
         background-color: var(--accent) !important;
         outline: none !important;
+      }
+      
+      .card-btn-placeholder {
+        height: 4.5rem;
+        margin-bottom: 1rem;
       }
       
       .card-corner-btn,
@@ -380,19 +418,19 @@ ui <- page_fillable(
       }
       
       .card-title-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
       }
       
       .text-box {
         display: flex;
         min-width: 6rem;
-        padding: .5rem 1rem;
         border-radius: 8px;
         background-color: var(--tertiary);
         color: white;
         font-size: 1rem;
+        padding: 0.25rem 0rem;
         align-items: center;
         justify-content: center;
       }
@@ -462,11 +500,6 @@ ui <- page_fillable(
     col_widths = c(3, 3),
     handicap_card(),
     holeout_card()
-  ),
-  
-  layout_columns(
-    col_widths = 9,
-    history_card()
   )
 )
 
@@ -486,7 +519,7 @@ server <- function(input, output) {
   
   selected_handicap <- reactiveVal(NULL)
   
-  observeEvent(input$cmb_hndcp_btn, {
+  observeEvent(input$cmb_hcp_btn, {
     if (identical(selected_handicap(), "Combo")) {
       selected_handicap(NULL)
     } else {
@@ -494,7 +527,7 @@ server <- function(input, output) {
     }
   })
   
-  observeEvent(input$pr3_hndcp_btn, {
+  observeEvent(input$pr3_hcp_btn, {
     if (identical(selected_handicap(), "Par 3")) {
       selected_handicap(NULL)
     } else {
