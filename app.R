@@ -161,10 +161,8 @@ theme_yuyu <- function() {
   theme(
     plot.background = element_rect(fill = "transparent", color = NA),
     panel.background = element_rect(fill = "transparent", color = NA),
-    
     panel.grid.major = element_blank(),
     panel.grid.minor = element_blank(),
-    
     axis.line = element_line(
       color = colors$tertiary,
       linewidth = 1
@@ -173,23 +171,12 @@ theme_yuyu <- function() {
       color = colors$tertiary,
       linewidth = 1
     ),
-    
     axis.text = element_text(
       family = "Yuyu",
       color = "#FFFFFF",
-      size = 26
+      size = 36
     ),
-    axis.title = element_text(
-      family = "Yuyu",
-      color = "#FFFFFF",
-      size = 32
-    ),
-    axis.title.y = element_text(
-      margin = margin(r = 15)
-    ),
-    axis.title.x = element_text(
-      margin = margin(t = 15)
-    )
+    plot.margin = margin(0, 0, 0, 0)
   )
 }
 
@@ -265,6 +252,12 @@ holeout_card <- function() {
         paste(n, ifelse(n == 1, "HOLEOUT", "HOLEOUTS"))
       )
     )
+  )
+}
+
+hexbin_card <- function() {
+  div(class = "card",
+    plotOutput("hexbin_plot", height = "350px")
   )
 }
 
@@ -497,9 +490,10 @@ ui <- page_fillable(
   ),
   
   layout_columns(
-    col_widths = c(3, 3),
+    col_widths = c(3, 3, 3),
     handicap_card(),
-    holeout_card()
+    holeout_card(),
+    hexbin_card()
   )
 )
 
@@ -652,7 +646,57 @@ server <- function(input, output) {
       make_table(rounds)
     )
   })
-
+  
+  
+  output$hexbin_plot <- renderPlot(bg = "transparent", {
+    plot_data <- shot_data %>% 
+      mutate(
+        Distance = round(`Total Distance (yd)`),
+        Ballspeed = round(`Ballspeed (mph)`)
+      )
+    
+    cutoff <- quantile(plot_data$Distance, 0.99, na.rm = TRUE)
+    
+    plot_data <- plot_data %>% 
+      filter(
+        Distance < cutoff,
+        `Starting Lie` != "Green"
+      )
+    
+    ggplot(plot_data, aes(x = Distance, y = Ballspeed)) +
+      geom_hex(bins = 14, show.legend = FALSE, na.rm = TRUE) + 
+      scale_fill_gradient(
+        low = colors$accent_dark,
+        high = colors$accent
+      ) +
+      labs(x = NULL, y = NULL) + 
+      annotate(
+        "text",
+        x = Inf,
+        y = Inf,
+        label = "BALLSPEED (MPH)",
+        angle = 90,
+        hjust = 1,
+        vjust = -14,
+        color = "white",
+        family = "Yuyu",
+        size = 18
+      ) +
+      annotate(
+        "text",
+        x = Inf,
+        y = -Inf,
+        label = "DISTANCE (YD)",
+        hjust = 1.1,
+        vjust = -0.5,
+        color = "white",
+        family = "Yuyu",
+        size = 18
+      ) +
+      theme_minimal() +
+      theme_yuyu()
+  })
+  
   
   output$handicap_card <- renderUI({
     req(selected_handicap())
