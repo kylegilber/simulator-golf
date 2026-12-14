@@ -18,8 +18,6 @@ font_add(
   regular = "www/fonts/YuyuShort-Regular.ttf"
 )
 
-showtext_auto()
-
 get_hcp_rounds <- function(rounds) {
   data <- rounds %>% 
     slice_head(n = 20)
@@ -217,7 +215,7 @@ theme_yuyu <- function() {
     axis.text = element_text(
       family = "Yuyu",
       color = "#FFFFFF",
-      size = 26
+      size = 30
     ),
     plot.margin = margin(0, 0, 0, 0)
   )
@@ -269,7 +267,7 @@ handicap_rounds_card <- function(rounds, hcp_type) {
 
 holeout_holes_card <- function(holes) {
   div(class = "table-card",
-    h2(class = "card-header", "Holeout Holes"),
+    h2(class = "card-header", "Holeouts"),
     make_table(holes, format = FALSE)
   )
 }
@@ -314,7 +312,11 @@ holeout_card <- function() {
 
 hexbin_card <- function() {
   div(class = "card",
-    plotOutput("hexbin_plot", height = "350px")
+    plotOutput(
+      "hexbin_plot",
+      height = "100%",
+      width = "100%"
+    )
   )
 }
 
@@ -340,6 +342,7 @@ ui <- page_fluid(
       ),
       
       "html {
+        overflow-y: scroll;
         scrollbar-gutter: stable;
       }
       
@@ -565,38 +568,62 @@ ui <- page_fluid(
     hexbin_card()
   ),
   
-  uiOutput("handicap_rounds"),
-  
-  uiOutput("holeout_holes")
+  uiOutput("detail_card")
 )
 
-server <- function(input, output) {
+server <- function(input, output, session) {
   
   expand_history <- reactiveVal(FALSE)
+  
+  selected_hcp_type <- reactiveVal(NULL)
+  
+  active_event <- reactiveVal(NULL)
+  
+  toggle_event <- function(event, hcp_type = NULL) {
+    
+    if (identical(active_event(), event) && 
+        identical(selected_hcp_type(), hcp_type)) {
+      
+      active_event(NULL)
+      selected_hcp_type(NULL)
+      
+    } else {
+      
+      active_event(event)
+      selected_hcp_type(hcp_type)
+    }
+  }
+  
+  get_selected_hcp_rounds <- reactive({
+    req(selected_hcp_type())
+    
+    switch(
+      selected_hcp_type(),
+      "Combo" = combo_hcp_rounds,
+      "Par3" = par3_hcp_rounds,
+      "Autoputt" = autoputt_hcp_rounds
+    )
+  })
   
   observeEvent(input$expand_history, {
     expand_history(!expand_history())
   })
   
-  expand_holes <- reactiveVal(FALSE)
-  
   observeEvent(input$expand_holes, {
-    expand_holes(!expand_holes())
+    toggle_event("Holeouts")
   })
   
-  selected_hcp_type <- reactiveVal(NULL)
+  observeEvent(input$cmb_hcp_btn, {
+    toggle_event("Handicap", "Combo")
+  })
   
-  toggle_hcp <- function(type) {
-    if (identical(selected_hcp_type(), type)) {
-      selected_hcp_type(NULL)
-    } else {
-      selected_hcp_type(type)
-    }
-  }
+  observeEvent(input$pr3_hcp_btn, {
+    toggle_event("Handicap", "Par3")
+  })
   
-  observeEvent(input$cmb_hcp_btn, toggle_hcp("Combo"))
-  observeEvent(input$pr3_hcp_btn, toggle_hcp("Par3"))
-  observeEvent(input$autoptt_hcp_btn, toggle_hcp("Autoputt"))
+  observeEvent(input$autoptt_hcp_btn, {
+    toggle_event("Handicap", "Autoputt")
+  })
   
   output$recent_rounds <- renderUI({
     rounds <- round_data %>%
@@ -617,57 +644,57 @@ server <- function(input, output) {
     }
     make_table(rounds)
   })
-
-  output$holeout_holes <- renderUI({
-    req(expand_holes())
-    
-    holes <- holeouts %>% 
-      select(
-        EVENT = Tournament,
-        DATE = Date,
-        COURSE = Course,
-        HOLE = Hole,
-        `DIST (YD)` = `Starting Distance To Pin (yd)`,
-        `CARRY (YD)` = `Carry (yd)`,
-        `ROLL (YD)` = `Roll (yd)`
-      ) %>% 
-      mutate(
-        across(
-          c(`DIST (YD)`, `CARRY (YD)`, `ROLL (YD)`),
-          ~ round(.x, 1)
-        )
-      )
-    
-    holeout_holes_card(holes)
-  })
   
-  get_selected_hcp_rounds <- reactive({
+  
+  output$detail_card <- renderUI({
+    req(active_event())
+    
     switch(
-      selected_hcp_type(),
-      "Combo" = combo_hcp_rounds,
-      "Par3" = par3_hcp_rounds,
-      "Autoputt" = autoputt_hcp_rounds
+      active_event(),
+      
+      "Handicap" = {
+        rounds <- get_selected_hcp_rounds() %>% 
+          select(
+            EVENT = Tournament,
+            DATE = Date,
+            ROUND = Round,
+            SCORE = `Score (Gross)`,
+            GROSS = `To Par (Gross)`,
+            `HCP DIFF` = Differential
+          )
+        
+        handicap_rounds_card(rounds, selected_hcp_type())
+      },
+      
+      "Holeouts" = {
+        holes <- holeouts %>% 
+          select(
+            EVENT = Tournament,
+            DATE = Date,
+            COURSE = Course,
+            HOLE = Hole,
+            `DIST (YD)` = `Starting Distance To Pin (yd)`,
+            `CARRY (YD)` = `Carry (yd)`,
+            `ROLL (YD)` = `Roll (yd)`
+          ) %>% 
+          mutate(
+            across(
+              c(`DIST (YD)`, `CARRY (YD)`, `ROLL (YD)`),
+              ~ round(.x, 1)
+            )
+          )
+        holeout_holes_card(holes)
+      }
     )
-  })
-  
-  output$handicap_rounds <- renderUI({
-    req(selected_hcp_type())
-    
-    rounds <- get_selected_hcp_rounds() %>% 
-      select(
-        EVENT = Tournament,
-        DATE = Date,
-        ROUND = Round,
-        SCORE = `Score (Gross)`,
-        GROSS = `To Par (Gross)`,
-        `HCP DIFF` = Differential
-      )
-    
-    handicap_rounds_card(rounds, selected_hcp_type())
   })
   
   
   output$hexbin_plot <- renderPlot(bg = "transparent", {
+    req(
+      session$clientData$output_hexbin_plot_width,
+      session$clientData$output_hexbin_plot_height
+    )
+    
     plot_data <- shot_data %>% 
       mutate(
         Distance = round(`Total Distance (yd)`),
@@ -736,5 +763,7 @@ server <- function(input, output) {
   })
 }
 
-# Run the application 
+showtext_opts(dpi = 96)
+showtext_auto()
+
 shinyApp(ui = ui, server = server)
