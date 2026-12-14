@@ -39,6 +39,45 @@ calculate_hcp <- function(rounds) {
   round(mean(rounds$Differential), 1)
 }
 
+format_table <- function(df) {
+  df %>% 
+    mutate(
+      across(
+        where(is.numeric) & !all_of(c("ROUND", "SCORE")),
+        ~ ifelse(is.na(.), "", ifelse(. > 0, paste0("+", .), as.character(.)))
+      ),
+      across(
+        everything(),
+        ~ replace(.x, is.na(.x), "")
+      )
+    )
+}
+
+make_table <- function(df, format = TRUE) {
+  if (format) {
+    df <- format_table(df)
+  }
+  
+  tags$table(
+    class = "rounds-table table-text",
+    tags$thead(
+      tags$tr(
+        lapply(names(df), tags$th)
+      )
+    ),
+    
+    tags$tbody(
+      lapply(seq_len(nrow(df)), function(i) {
+        tags$tr(
+          lapply(df[i, ], function(x) {
+            tags$td(toupper(as.character(x)))
+          })
+        )
+      })
+    )
+  )
+}
+
 lie_map <- c(
   concrete = "Concrete",
   deeprough = "Deep",
@@ -150,8 +189,7 @@ make_grid <- function(n) {
     div(class = cls)
   })
   
-  div(
-    class = "waffle-grid",
+  div(class = "waffle-grid",
     style = paste0("grid-template-columns: repeat(", side, ", 1fr);"),
     cells
   )
@@ -171,10 +209,14 @@ theme_yuyu <- function() {
       color = colors$tertiary,
       linewidth = 1
     ),
+    axis.ticks.x = element_line(
+      color = colors$tertiary,
+      linewidth = 1
+    ),
     axis.text = element_text(
       family = "Yuyu",
       color = "#FFFFFF",
-      size = 36
+      size = 26
     ),
     plot.margin = margin(0, 0, 0, 0)
   )
@@ -214,6 +256,13 @@ handicap_card <- function() {
     } else {
       div(class = "card-btn-placeholder")
     }
+  )
+}
+
+handicap_rounds_card <- function(rounds, hcp_type) {
+  div(class = "table-card",
+    h2(class = "card-header", paste(hcp_type, "Rounds Used")),
+    make_table(rounds)
   )
 }
 
@@ -261,7 +310,7 @@ hexbin_card <- function() {
   )
 }
 
-ui <- page_fillable(
+ui <- page_fluid(
   
   tags$head(
     
@@ -282,9 +331,17 @@ ui <- page_fillable(
         }}"
       ),
       
-      "body {
+      "html {
+        scrollbar-gutter: stable;
+      }
+      
+      body {
         background-color: var(--primary) !important;
         letter-spacing: 0.1rem !important;
+      }
+      
+      .page-break {
+        margin: 1.5rem;
       }
       
       .card {
@@ -300,21 +357,22 @@ ui <- page_fillable(
         margin-bottom: 1rem;
       }
       
-      .card.expanded {
-        width: 90vw;
-        min-height: 80vh;
-        position: fixed;
-        top: 5vh;
-        left: 5vw;
-        z-index: 1000;
-        background-color: car(--secondary);
-        overflow-y: auto;
+      .table-card {
+        width: 100%;
+        height: auto;
+        align-items: start;
+        transition: all 0.3s ease;
+        background-color: var(--secondary);
+        border: none !important;
+        border-radius: 10px;
+        padding: 1rem;
+        color: white;
       }
       
       .card-header {
         font-family: 'Yuyu Short', sans-serif;
         font-size: 4rem;
-        margin: 0.4rem;
+        margin-left: 1rem;
         border-bottom: none !important;
       }
       
@@ -323,6 +381,7 @@ ui <- page_fillable(
         font-size: 3.4rem;
         border-bottom: none !important;
         margin-left: 1rem;
+        margin-top: -0.5rem;
       }
       
       .card-text {
@@ -489,12 +548,16 @@ ui <- page_fillable(
     )
   ),
   
+  div(class = "page-break"),
+  
   layout_columns(
     col_widths = c(3, 3, 3),
     handicap_card(),
     holeout_card(),
     hexbin_card()
-  )
+  ),
+  
+  uiOutput("handicap_rounds")
 )
 
 server <- function(input, output) {
@@ -511,63 +574,20 @@ server <- function(input, output) {
     expand_holes(!expand_holes())
   })
   
-  selected_handicap <- reactiveVal(NULL)
+  selected_hcp_type <- reactiveVal(NULL)
   
-  observeEvent(input$cmb_hcp_btn, {
-    if (identical(selected_handicap(), "Combo")) {
-      selected_handicap(NULL)
+  toggle_hcp <- function(type) {
+    if (identical(selected_hcp_type(), type)) {
+      selected_hcp_type(NULL)
     } else {
-      selected_handicap("Combo")
+      selected_hcp_type(type)
     }
-  })
-  
-  observeEvent(input$pr3_hcp_btn, {
-    if (identical(selected_handicap(), "Par 3")) {
-      selected_handicap(NULL)
-    } else {
-      selected_handicap("Par 3")
-    }
-  })
-  
-  format_table <- function(df) {
-    df <- df %>% 
-      mutate(
-        across(
-          where(is.numeric) & !all_of(c("ROUND", "SCORE")),
-          ~ ifelse(is.na(.), "", ifelse(. > 0, paste0("+", .), as.character(.)))
-        ),
-        across(
-          everything(),
-          ~ replace(.x, is.na(.x), "")
-        )
-      )
   }
   
-  make_table <- function(df, format = TRUE) {
-    if (format) {
-      df <- format_table(df)
-    }
-    
-    tags$table(
-      class = "rounds-table table-text",
-      tags$thead(
-        tags$tr(
-          lapply(names(df), tags$th)
-        )
-      ),
-      
-      tags$tbody(
-        lapply(seq_len(nrow(df)), function(i) {
-          tags$tr(
-            lapply(df[i, ], function(x) {
-              tags$td(toupper(as.character(x)))
-            })
-          )
-        })
-      )
-    )
-  }
-
+  observeEvent(input$cmb_hcp_btn, toggle_hcp("Combo"))
+  observeEvent(input$pr3_hcp_btn, toggle_hcp("Par3"))
+  observeEvent(input$autoptt_hcp_btn, toggle_hcp("Autoputt"))
+  
   output$recent_rounds <- renderUI({
     rounds <- round_data %>%
       arrange(desc(Date)) %>% 
@@ -614,19 +634,20 @@ server <- function(input, output) {
       make_table(holes, format = FALSE)
     )
   })
-
-  get_handicap_rounds <- function() {
-    if (selected_handicap() == "Combo") {
-      combo_rounds
-    } else {
-      par3_rounds
-    }
-  }
-
+  
+  get_selected_hcp_rounds <- reactive({
+    switch(
+      selected_hcp_type(),
+      "Combo" = combo_hcp_rounds,
+      "Par3" = par3_hcp_rounds,
+      "Autoputt" = autoputt_hcp_rounds
+    )
+  })
+  
   output$handicap_rounds <- renderUI({
-    req(selected_handicap())
+    req(selected_hcp_type())
     
-    rounds <- get_handicap_rounds() %>% 
+    rounds <- get_selected_hcp_rounds() %>% 
       select(
         EVENT = Tournament,
         DATE = Date,
@@ -636,15 +657,7 @@ server <- function(input, output) {
         `HCP DIFF` = Differential
       )
     
-    div(
-      class = "card expanded-card",
-      h2("Rounds Used", class = "card-header"),
-      h3(
-        paste(toupper(selected_handicap()), " HANDICAP"),
-        class = "card-subheader"
-      ),
-      make_table(rounds)
-    )
+    handicap_rounds_card(rounds, selected_hcp_type())
   })
   
   
@@ -672,23 +685,19 @@ server <- function(input, output) {
       labs(x = NULL, y = NULL) + 
       annotate(
         "text",
-        x = Inf,
-        y = Inf,
+        x = 5,
+        y = quantile(range(plot_data$Ballspeed, na.rm = TRUE), 0.7),
         label = "BALLSPEED (MPH)",
         angle = 90,
-        hjust = 1,
-        vjust = -14,
         color = "white",
         family = "Yuyu",
         size = 18
       ) +
       annotate(
         "text",
-        x = Inf,
-        y = -Inf,
+        x = mean(range(plot_data$Distance, na.rm = TRUE)),
+        y = 5,
         label = "DISTANCE (YD)",
-        hjust = 1.1,
-        vjust = -0.5,
         color = "white",
         family = "Yuyu",
         size = 18
@@ -698,21 +707,10 @@ server <- function(input, output) {
   })
   
   
-  output$handicap_card <- renderUI({
-    req(selected_handicap())
-    div(
-      class = "card",
-      div(
-        class = "grid-container",
-        plotOutput("handicap_plot")
-      )
-    )
-  })
-  
   output$handicap_plot <- renderPlot(
     bg = "transparent", {
       
-    rounds <- get_handicap_rounds() %>% 
+    rounds <- get_selected_hcp_rounds() %>% 
       mutate(Date = as.Date(Date, format = "%m/%d/%Y"))
     
     ggplot(rounds, aes(x = Date, y = HCP)) + 
