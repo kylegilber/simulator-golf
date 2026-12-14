@@ -168,6 +168,7 @@ holeouts <- shot_data %>%
   filter(
     `Starting Lie` != "Green",
     `Finishing Lie` == "holeCup",
+    near(`Starting Distance To Pin (yd)`, `Total Distance (yd)`, tol = 0.1),
     !near(`Carry (yd)`, 0),
     !near(Spin, 0),
     !near(`Roll (yd)`, `Total Distance (yd)`)
@@ -263,6 +264,13 @@ handicap_rounds_card <- function(rounds, hcp_type) {
   div(class = "table-card",
     h2(class = "card-header", paste(hcp_type, "Rounds Used")),
     make_table(rounds)
+  )
+}
+
+holeout_holes_card <- function(holes) {
+  div(class = "table-card",
+    h2(class = "card-header", "Holeout Holes"),
+    make_table(holes, format = FALSE)
   )
 }
 
@@ -557,7 +565,9 @@ ui <- page_fluid(
     hexbin_card()
   ),
   
-  uiOutput("handicap_rounds")
+  uiOutput("handicap_rounds"),
+  
+  uiOutput("holeout_holes")
 )
 
 server <- function(input, output) {
@@ -628,11 +638,7 @@ server <- function(input, output) {
         )
       )
     
-    div(
-      class = "card expanded-card",
-      h2("Holeouts", class = "card-header"),
-      make_table(holes, format = FALSE)
-    )
+    holeout_holes_card(holes)
   })
   
   get_selected_hcp_rounds <- reactive({
