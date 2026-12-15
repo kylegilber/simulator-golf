@@ -7,6 +7,7 @@ library(showtext)
 library(sysfonts)
 library(bslib)
 library(tidyr)
+library(ggiraph)
 
 font_add(
   family = "Yuyu",
@@ -16,6 +17,12 @@ font_add(
 font_add(
   family = "Yuyu Short",
   regular = "www/fonts/YuyuShort-Regular.ttf"
+)
+
+distinctions <- c(
+  "Timestamp",
+  "Starting Distance To Pin (yd)",
+  "Starting Distance To Pin (m)"
 )
 
 get_hcp_rounds <- function(rounds) {
@@ -155,15 +162,101 @@ if (autoputt == TRUE) {
     )
   autoputt_hcp_rounds <- get_hcp_rounds(autoputt_rounds)
   autoputt_hcp <- calculate_hcp(autoputt_hcp_rounds)
-  putts_made <- shot_data %>% 
+  
+  putts <- shot_data %>% 
     filter(
       `Starting Lie` == "Green",
-      `Finishing Lie` == "holeCup",
-      !near(`Starting Distance To Pin (yd)`, 0, tol = 0.1),
-      near(`Roll (yd)`, `Total Distance (yd)`, tol = 0.1),
-      !grepl("autoputt", Tournament, ignore.case = TRUE)
+      `Carry (yd)` == 0,
+      Gimme == 0,
+      !grepl("autoputt", Tournament, ignore.case = TRUE),
+      !(`Total Distance (yd)` < 1.66 & `Finishing Lie` == "holeCup"),
+      !(grepl("scramble", Tournament, ignore.case = TRUE) & 
+        `Starting Distance To Pin (yd)` == 0)
     ) %>% 
-    distinct(across(-Timestamp), .keep_all = TRUE)
+    arrange(Timestamp) %>% 
+    distinct(across(-Timestamp), .keep_all = TRUE) %>% 
+    distinct(across(-distinctions), .keep_all = TRUE) %>% 
+    arrange(desc(Timestamp)) %>% 
+    mutate(
+      `Starting Distance To Pin (yd)` = if_else(
+        !near(
+          `Starting Distance To Pin (yd)`,
+          `Total Distance (yd)`,
+          tol = 0.1),
+        `Total Distance (yd)`,
+        `Starting Distance To Pin (yd)`
+      )
+    )
+  
+  putt_map <- putts %>% 
+    mutate(
+      Bucket = cut(
+        `Starting Distance To Pin (yd)` * 3,
+        breaks = c(5, 10, 15, 20, Inf),
+        labels = c("5-10", "10-15", "15-20", "20+")
+      )
+    ) %>% 
+    group_by(Bucket) %>% 
+    summarise(
+      Count = n(),
+      `Made#` = sum(`Finishing Lie` == "holeCup"),
+      `Missed#` = Count - `Made#`,
+      Made = `Made#` / Count,
+      Missed = 1 - Made,
+      .groups = "drop"
+    ) %>% 
+    filter(!is.na(Bucket)) %>% 
+    pivot_longer(
+      c(Made, Missed),
+      names_to = "Result",
+      values_to = "%"
+    )
+  
+  center <- tibble(
+    Bucket = "0-5",
+    Count = 150,
+    Result = "Center",
+    `%` = 1
+  )
+  
+  putt_map <- bind_rows(center, putt_map) %>% 
+    mutate(
+      Bucket = factor(
+        Bucket,
+        levels = c(
+          "0-5", "5-10", "10-15", "15-20", "20+"
+        )
+      ),
+      Result = factor(
+        Result,
+        levels = c("Made", "Missed", "Center")
+      )
+    )
+  
+  buckets <- putt_map %>% 
+    distinct(Bucket, Count) %>% 
+    arrange(Bucket) %>% 
+    mutate(
+      xmax = cumsum(Count),
+      xmin = lag(xmax, default = 0)
+    )
+  
+  putt_plot <- putt_map %>% 
+    left_join(buckets, by = c("Bucket", "Count")) %>% 
+    group_by(Bucket) %>% 
+    mutate(
+      ymax = cumsum(`%`),
+      ymin = lag(ymax, default = 0),
+      tooltip = paste0(
+        "Range: ", Bucket, " ft",
+        "<br>Putts: ", Count,
+        "<br>", scales::percent(`%`, accuracy = 1),
+        " ", Result
+      )
+    ) %>% 
+    ungroup()
+  
+  putt_plot$tooltip[putt_plot$Result == "Center"] <- NA
 }
 
 par3_rounds <- round_data %>% filter(Tee == "Par3")
@@ -332,7 +425,7 @@ holeout_card <- function() {
     div(class = "card-title-row",
       h4(class = "level-text",
         sprintf(
-          "LONG: %.1f YD",
+          "LONG: %.0f YD",
           max(holeouts$`Starting Distance To Pin (yd)`)
         )
       ),
@@ -357,6 +450,33 @@ hexbin_card <- function() {
       "hexbin_plot",
       height = "100%",
       width = "100%"
+    )
+  )
+}
+
+putt_card <- function() {
+  div(class = "grid-card",
+    div(class = "card-title-row",
+      h4(class = "level-text",
+         sprintf(
+           "LONG: %.0f FT",
+           max(
+             putts$`Total Distance (yd)`[putts$`Finishing Lie` == "holeCup"] * 3
+            )
+         )
+      )
+    ),
+    div(class = "putt-plot-wrapper",
+      girafeOutput(
+        "putt_radial",
+        height = "100%",
+        width = "100%"
+      )
+    ),
+    div(class = "title-container",
+      h3(class = "grid-title",
+         paste(sum(putt_plot$`Made#`, na.rm = TRUE) / 2, "PUTTS MADE")
+      )
     )
   )
 }
@@ -467,6 +587,13 @@ ui <- page_fluid(
         margin: 0;
       }
       
+      .putt-plot-wrapper {
+        transform: scale(0.85);
+        transform-origin: center center;
+        margin-top: -2rem;
+        margin-bottom: -2rem;
+      }
+      
       .table-text {
         font-family: 'Yuyu Short', sans-serif;
         font-size: 2rem;
@@ -477,6 +604,11 @@ ui <- page_fluid(
         font-family: 'Yuyu Short', sans-serif;
         font-size: 3.1rem;
         margin: 1rem;
+      }
+      
+      .card-title {
+        font-family: 'Yuyu Short', sans-serif;
+        font-size: 3.1rem;
       }
       
       .level-text {
@@ -557,6 +689,15 @@ ui <- page_fluid(
         justify-content: center;
       }
       
+      rect.ggiraph-svg-bg {
+        fill: transparent !important;
+        stroke: transparent !important;
+      }
+      
+      .ggiraph-toolbar {
+        display: none !important;
+      }
+      
       .rounds-table {
         width: 100%;
       }
@@ -607,6 +748,13 @@ ui <- page_fluid(
         background-color: var(--highlight);
       }
       
+      .title-container {
+        display: flex;
+        justify-content: center;
+        margin-top: -0.5rem;
+        margin-bottom: -2rem;
+      }
+      
       .waffle-container {
         flex-grow: 1;
         display: grid;
@@ -623,10 +771,11 @@ ui <- page_fluid(
   div(class = "page-break"),
   
   layout_columns(
-    col_widths = c(3, 3, 3),
+    col_widths = c(3, 3, 3, 3),
     handicap_card(),
     holeout_card(),
-    hexbin_card()
+    hexbin_card(),
+    putt_card()
   ),
   
   div(class = "anti-page-break"),
@@ -792,7 +941,6 @@ server <- function(input, output, session) {
       theme_yuyu()
   })
   
-  
   output$handicap_plot <- renderPlot(
     bg = "transparent", {
       
@@ -813,6 +961,57 @@ server <- function(input, output, session) {
       xlab("DATE") +
       theme_minimal() +
       theme_yuyu()
+  })
+  
+  output$putt_radial <- renderGirafe({
+      
+    p <- ggplot(putt_plot) + 
+      geom_rect_interactive(
+        aes(
+          xmin = xmin,
+          xmax = xmax,
+          ymin = ymin,
+          ymax = ymax,
+          fill = Result,
+          tooltip = tooltip,
+          data_id = interaction(Bucket, Result)
+        ),
+        color = colors$secondary,
+        linewidth = 1.5
+      ) +
+      coord_polar(theta = "y") +
+      scale_fill_manual(
+        values = c(
+          "Made" = colors$accent,
+          "Missed" = colors$accent_dark,
+          "Center" = NA
+        ),
+        na.value = "transparent"
+      ) +
+      theme_void() + 
+      theme(
+        legend.position = "none",
+        plot.background = element_rect(fill = NA, color = NA),
+        panel.background = element_rect(fill = NA, color = NA),
+        plot.margin = margin(t = -20, r = 0, b = -20, l = 0)
+      )
+    
+    girafe(
+      ggobj = p,
+      options = list(
+        opts_hover(
+          css = "opacity: 0.75;"
+        ),
+        opts_tooltip(
+          css = paste0(
+            "background: ", colors$primary, ";",
+            "color: white;",
+            "border-radius: 8px;",
+            "padding: 8px;"
+          )
+        )
+      )
+    )
   })
 }
 
