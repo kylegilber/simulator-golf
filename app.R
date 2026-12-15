@@ -109,7 +109,7 @@ round_data <- shot_data %>%
   mutate(Tournament = str_remove(Tournament, "\\[.*"))
 
 history <- round_data %>%
-  arrange(desc(Date)) %>% 
+  arrange(desc(Date), desc(Round)) %>% 
   select(
     EVENT = "Tournament",
     TOUR = "Tour",
