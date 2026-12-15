@@ -103,10 +103,22 @@ round_data <- shot_data %>%
     Round = row_number()
   ) %>% 
   ungroup() %>% 
-  select(Date, Tournament, Round) %>% 
+  select("Date", "Tournament", "Round") %>% 
   left_join(round_data, by = c("Tournament", "Round")) %>% 
   arrange(desc(`Registration Data`)) %>% 
   mutate(Tournament = str_remove(Tournament, "\\[.*"))
+
+history <- round_data %>%
+  arrange(desc(Date)) %>% 
+  select(
+    EVENT = "Tournament",
+    TOUR = "Tour",
+    DATE = "Date",
+    ROUND = "Round",
+    SCORE = "Score (Gross)",
+    GROSS = "To Par (Gross)",
+    NET = "To Par (Net)"
+  )
 
 colors <- list(
   primary = "#0D0C0D",
@@ -272,8 +284,8 @@ holeout_holes_card <- function(holes) {
   )
 }
 
-history_card <- function() {
-  div(class = "card",
+history_card <- function(rounds) {
+  div(class = "table-card",
     div(class = "card-title-row",
       h2("Round History", class = "card-header"),
       actionButton(class = "card-corner-btn",
@@ -282,7 +294,7 @@ history_card <- function() {
         icon = icon("expand")
       )
     ),
-    uiOutput("recent_rounds")
+    make_table(rounds)
   )
 }
 
@@ -355,6 +367,10 @@ ui <- page_fluid(
         margin: 1.5rem;
       }
       
+      .anti-page-break {
+        margin: -1rem;
+      }
+      
       .card {
         width: 100%;
         aspect-ratio: 1 / 1;
@@ -382,8 +398,9 @@ ui <- page_fluid(
       
       .card-header {
         font-family: 'Yuyu Short', sans-serif;
-        font-size: 4rem;
+        font-size: 3.4rem;
         margin-left: 1rem;
+        margin-bottom: -0.5rem;
         border-bottom: none !important;
       }
       
@@ -410,7 +427,7 @@ ui <- page_fluid(
       
       .table-text {
         font-family: 'Yuyu Short', sans-serif;
-        font-size: 2.3rem;
+        font-size: 2rem;
         margin: 0;
       }
       
@@ -568,23 +585,25 @@ ui <- page_fluid(
     hexbin_card()
   ),
   
-  uiOutput("detail_card")
+  div(class = "anti-page-break"),
+  
+  uiOutput("detail_card"),
+  
+  div(class = "page-break")
 )
 
 server <- function(input, output, session) {
   
-  expand_history <- reactiveVal(FALSE)
-  
   selected_hcp_type <- reactiveVal(NULL)
   
-  active_event <- reactiveVal(NULL)
+  active_event <- reactiveVal("History")
   
   toggle_event <- function(event, hcp_type = NULL) {
     
     if (identical(active_event(), event) && 
         identical(selected_hcp_type(), hcp_type)) {
       
-      active_event(NULL)
+      active_event("History")
       selected_hcp_type(NULL)
       
     } else {
@@ -605,10 +624,6 @@ server <- function(input, output, session) {
     )
   })
   
-  observeEvent(input$expand_history, {
-    expand_history(!expand_history())
-  })
-  
   observeEvent(input$expand_holes, {
     toggle_event("Holeouts")
   })
@@ -625,26 +640,9 @@ server <- function(input, output, session) {
     toggle_event("Handicap", "Autoputt")
   })
   
-  output$recent_rounds <- renderUI({
-    rounds <- round_data %>%
-      arrange(desc(Date)) %>% 
-      select(
-        EVENT = Tournament,
-        TOUR = Tour,
-        DATE = Date,
-        ROUND = Round,
-        SCORE = `Score (Gross)`,
-        GROSS = `To Par (Gross)`,
-        NET = `To Par (Net)`
-      )
-    
-    if (!expand_history()) {
-      rounds <- rounds %>% 
-        slice_head(n = 4)
-    }
-    make_table(rounds)
+  observeEvent(input$expand_history, {
+    toggle_event("Full_History")
   })
-  
   
   output$detail_card <- renderUI({
     req(active_event())
@@ -652,15 +650,25 @@ server <- function(input, output, session) {
     switch(
       active_event(),
       
+      "History" = {
+        rounds <- history %>% 
+          slice_head(n = 4)
+        history_card(rounds)
+      },
+      
+      "Full_History" = {
+        history_card(history)
+      },
+      
       "Handicap" = {
         rounds <- get_selected_hcp_rounds() %>% 
           select(
-            EVENT = Tournament,
-            DATE = Date,
-            ROUND = Round,
-            SCORE = `Score (Gross)`,
-            GROSS = `To Par (Gross)`,
-            `HCP DIFF` = Differential
+            EVENT = "Tournament",
+            DATE = "Date",
+            ROUND = "Round",
+            SCORE = "Score (Gross)",
+            GROSS = "To Par (Gross)",
+            `HCP DIFF` = "Differential"
           )
         
         handicap_rounds_card(rounds, selected_hcp_type())
@@ -669,13 +677,13 @@ server <- function(input, output, session) {
       "Holeouts" = {
         holes <- holeouts %>% 
           select(
-            EVENT = Tournament,
-            DATE = Date,
-            COURSE = Course,
-            HOLE = Hole,
-            `DIST (YD)` = `Starting Distance To Pin (yd)`,
-            `CARRY (YD)` = `Carry (yd)`,
-            `ROLL (YD)` = `Roll (yd)`
+            EVENT = "Tournament",
+            DATE = "Date",
+            COURSE = "Course",
+            HOLE = "Hole",
+            `DIST (YD)` = "Starting Distance To Pin (yd)",
+            `CARRY (YD)` = "Carry (yd)",
+            `ROLL (YD)` = "Roll (yd)"
           ) %>% 
           mutate(
             across(
@@ -719,7 +727,7 @@ server <- function(input, output, session) {
       annotate(
         "text",
         x = 5,
-        y = quantile(range(plot_data$Ballspeed, na.rm = TRUE), 0.7),
+        y = quantile(range(plot_data$Ballspeed, na.rm = TRUE), 0.75),
         label = "BALLSPEED (MPH)",
         angle = 90,
         color = "white",
