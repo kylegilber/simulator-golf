@@ -155,6 +155,15 @@ if (autoputt == TRUE) {
     )
   autoputt_hcp_rounds <- get_hcp_rounds(autoputt_rounds)
   autoputt_hcp <- calculate_hcp(autoputt_hcp_rounds)
+  putts_made <- shot_data %>% 
+    filter(
+      `Starting Lie` == "Green",
+      `Finishing Lie` == "holeCup",
+      !near(`Starting Distance To Pin (yd)`, 0, tol = 0.1),
+      near(`Roll (yd)`, `Total Distance (yd)`, tol = 0.1),
+      !grepl("autoputt", Tournament, ignore.case = TRUE)
+    ) %>% 
+    distinct(across(-Timestamp), .keep_all = TRUE)
 }
 
 par3_rounds <- round_data %>% filter(Tee == "Par3")
@@ -184,23 +193,43 @@ holeouts <- shot_data %>%
     !near(`Roll (yd)`, `Total Distance (yd)`)
   )
 
-n <- nrow(holeouts)
-side <- max(1, ceiling(sqrt(n)))
+n_holeouts <- nrow(holeouts)
 
 make_grid <- function(n) {
-  total <- side^2
-  cells <- lapply(seq_len(total), function(i) {
-    
-    cls <- if (i <= n) {
-      "grid-cell grid-filled"
-    } else {
-      "grid-cell grid-empty"
-    }
-    
-    div(class = cls)
+  side <- ceiling(sqrt(n))
+  
+  cell_size <- case_when(
+    n <= 4  ~ "5.6rem",
+    n <= 9  ~ "3.8rem",
+    n <= 16 ~ "2.8rem",
+    n <= 25 ~ "2.2rem",
+    n <= 36 ~ "1.8rem",
+    n <= 49 ~ "1.5rem",
+    n <= 64 ~ "1.25rem",
+    n <= 81 ~ "1.1rem",
+    n <= 100 ~ "0.98rem",
+    n <= 121 ~ "0.88rem",
+    n <= 144 ~ "0.78rem",
+    n <= 169 ~ "0.7rem",
+    n <= 196 ~ "0.62rem",
+    n <= 225 ~ "0.58rem",
+    n <= 256 ~ "0.54rem",
+    n <= 289 ~ "0.49rem",
+    TRUE ~ "0.25rem"
+  )
+  
+  cells <- lapply(seq_len(side^2), function(i) {
+    div(
+      class = if (i <= n) "grid-cell grid-filled" else "grid-cell grid-empty",
+      style = paste0(
+        "width:", cell_size, ";",
+        "height:", cell_size, ";"
+      )
+    )
   })
   
-  div(class = "waffle-grid",
+  div(
+    class = "waffle-grid",
     style = paste0("grid-template-columns: repeat(", side, ", 1fr);"),
     cells
   )
@@ -313,10 +342,10 @@ holeout_card <- function() {
         icon = icon("ellipsis")
       )
     ),
-    div(class = "grid-container", make_grid(n)),
+    div(class = "waffle-container", make_grid(n_holeouts)),
     div(class = "grid-container",
       h3(class = "grid-title",
-        paste(n, ifelse(n == 1, "HOLEOUT", "HOLEOUTS"))
+        paste(n_holeouts, ifelse(n_holeouts == 1, "HOLEOUT", "HOLEOUTS"))
       )
     )
   )
@@ -396,11 +425,24 @@ ui <- page_fluid(
         color: white;
       }
       
+      .grid-card {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        aspect-ratio: 1 / 1;
+        transition: all 0.3s ease;
+        background-color: var(--secondary);
+        border: none !important;
+        border-radius: 10px;
+        padding: 1rem;
+        color: white;
+        margin-bottom: 1rem;
+      }
+      
       .card-header {
         font-family: 'Yuyu Short', sans-serif;
         font-size: 3.4rem;
         margin-left: 1rem;
-        margin-bottom: -0.5rem;
         border-bottom: none !important;
       }
       
@@ -550,12 +592,9 @@ ui <- page_fluid(
         gap: 4px;
         width: fit-content;
         transform: scaleY(-1);
-        padding: 2rem;
       }
       
       .grid-cell {
-        width: 2rem;
-        height: 2rem;
         border-radius: 4px;
         transform: scaleY(-1);
       }
@@ -568,10 +607,15 @@ ui <- page_fluid(
         background-color: var(--highlight);
       }
       
+      .waffle-container {
+        flex-grow: 1;
+        display: grid;
+        place-items: center;
+      }
+      
       .grid-container {
         display: flex;
         justify-content: center;
-        text-align: center;
       }")
     )
   ),
@@ -721,7 +765,8 @@ server <- function(input, output, session) {
       geom_hex(bins = 14, show.legend = FALSE, na.rm = TRUE) + 
       scale_fill_gradient(
         low = colors$accent_dark,
-        high = colors$accent
+        high = colors$accent,
+        trans = "sqrt"
       ) +
       labs(x = NULL, y = NULL) + 
       annotate(
