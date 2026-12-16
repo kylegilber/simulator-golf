@@ -19,11 +19,34 @@ font_add(
   regular = "www/fonts/YuyuShort-Regular.ttf"
 )
 
+is_autoputt <- function(x) {
+  str_detect(x, regex("autoputt", ignore_case = TRUE))
+}
+
+is_scramble <- function(x) {
+  str_detect(x, regex("scramble|shamble", ignore_case = TRUE))
+}
+
 distinctions <- c(
   "Timestamp",
   "Starting Distance To Pin (yd)",
   "Starting Distance To Pin (m)"
 )
+
+hcp_button <- function(id, label, value) {
+  actionButton(
+    class = "card-btn",
+    inputId = id,
+    div(
+      class = "card-row",
+      p(label, class = "card-text"),
+      div(
+        class = "text-box",
+        p(value, class = "card-num")
+      )
+    )
+  )
+}
 
 get_hcp_rounds <- function(rounds) {
   data <- rounds %>% 
@@ -42,6 +65,15 @@ get_hcp_rounds <- function(rounds) {
 
 calculate_hcp <- function(rounds) {
   round(mean(rounds$Differential), 1)
+}
+
+get_hcp_info <- function(rounds) {
+  hcp_rounds <- get_hcp_rounds(rounds)
+  
+  list(
+    rounds = hcp_rounds,
+    hcp = calculate_hcp(hcp_rounds)
+  )
 }
 
 format_table <- function(df) {
@@ -75,7 +107,7 @@ make_table <- function(df, format = TRUE) {
       lapply(seq_len(nrow(df)), function(i) {
         tags$tr(
           lapply(df[i, ], function(x) {
-            tags$td(toupper(as.character(x)))
+            tags$td(as.character(x))
           })
         )
       })
@@ -127,51 +159,54 @@ history <- round_data %>%
     NET = "To Par (Net)"
   )
 
-colors <- list(
-  primary = "#0D0C0D",
-  secondary = "#1B1A1A",
-  tertiary = "#383838",
-  highlight = "#2B2A2A"
-)
-
 autoputt <- all(
-  grepl(
-    "autoputt",
-    round_data$Tour[!is.na(round_data$Tour)],
-    ignore.case = TRUE
-  ),
-  na.rm = TRUE
+  is_autoputt(round_data$Tour[!is.na(round_data$Tour)])
 )
 
-if (autoputt == TRUE) {
-  colors$accent <- "#246ED0"
-  colors$accent_dark <- "#123564"
+colors <- if (autoputt) {
+  list(
+    primary = "#0D0C0D",
+    secondary = "#1B1A1A",
+    tertiary = "#383838",
+    highlight = "#2B2A2A",
+    accent = "#246ED0",
+    accent_dark = "#123564"
+  )
+} else {
+  list(
+    primary = "#0D0C0D",
+    secondary = "#1B1A1A",
+    tertiary = "#383838",
+    highlight = "#2B2A2A",
+    accent = "#D03F25",
+    accent_dark = "#641E12"
+  )
+}
+
+if (autoputt) {
+  
   round_data <- round_data %>% 
     mutate(
       Tour = str_remove(Tour, " AutoPutt.*")
     )
+  
 } else {
-  colors$accent <- "#D03F25"
-  colors$accent_dark <- "#641E12"
+  
   autoputt_rounds <- round_data %>% 
     drop_na() %>% 
     filter(
       Tee != "Par3",
-      grepl("autoputt", Tournament, ignore.case = TRUE),
-      grepl("autoputt", Tour, ignore.case = TRUE)
-    )
-  autoputt_hcp_rounds <- get_hcp_rounds(autoputt_rounds)
-  autoputt_hcp <- calculate_hcp(autoputt_hcp_rounds)
+      is_autoputt(Tour))
+  aputt <- get_hcp_info(autoputt_rounds)
   
   putts <- shot_data %>% 
     filter(
       `Starting Lie` == "Green",
       `Carry (yd)` == 0,
       Gimme == 0,
-      !grepl("autoputt", Tournament, ignore.case = TRUE),
+      !is_autoputt(Tournament),
       !(`Total Distance (yd)` < 1.66 & `Finishing Lie` == "holeCup"),
-      !(grepl("scramble", Tournament, ignore.case = TRUE) & 
-        `Starting Distance To Pin (yd)` == 0)
+      !(is_scramble(Tournament) & `Starting Distance To Pin (yd)` == 0)
     ) %>% 
     arrange(Timestamp) %>% 
     distinct(across(-Timestamp), .keep_all = TRUE) %>% 
@@ -259,22 +294,21 @@ if (autoputt == TRUE) {
   putt_plot$tooltip[putt_plot$Result == "Center"] <- NA
 }
 
-par3_rounds <- round_data %>% filter(Tee == "Par3")
-par3_hcp_rounds <- get_hcp_rounds(par3_rounds)
-par3_hcp <- calculate_hcp(par3_hcp_rounds)
+par3 <- get_hcp_info(
+  round_data %>% filter(Tee == "Par3")
+)
 
 combo_rounds <- round_data %>% 
   drop_na() %>% 
   filter(
     Tee != "Par3",
-    !grepl("autoputt", Tournament, ignore.case = TRUE),
-    !grepl("shamble", Tournament, ignore.case = TRUE),
-    !grepl("scramble", Tournament, ignore.case = TRUE)
-  )
-combo_hcp_rounds <- get_hcp_rounds(combo_rounds)
-combo_hcp <- calculate_hcp(combo_hcp_rounds)
+    !is_autoputt(Tournament),
+    !is_scramble(Tournament))
 
-rm(lie_map, calculate_hcp, get_hcp_rounds)
+combo <- get_hcp_info(combo_rounds)
+
+
+rm(lie_map, calculate_hcp, get_hcp_rounds, combo_rounds, get_hcp_info)
 
 holeouts <- shot_data %>% 
   filter(
@@ -356,36 +390,15 @@ theme_yuyu <- function() {
 }
 
 handicap_card <- function() {
-  div(class = "card",
+  div(
+    class = "card",
     h2("Handicap", class = "card-subheader"),
-    actionButton(class = "card-btn",
-      inputId = "cmb_hcp_btn",
-      div(class = "card-row",
-        p("COMBO", class = "card-text"),
-        div(class = "text-box",
-          p(combo_hcp, class = "card-num")
-        )
-      )
-    ),
-    actionButton(class = "card-btn",
-      inputId = "pr3_hcp_btn",
-      div(class = "card-row",
-        p("PAR 3", class = "card-text"),
-        div(class = "text-box",
-          p(par3_hcp, class = "card-num")
-        )
-      )
-    ),
-    if (autoputt == FALSE) {
-      actionButton(class = "card-btn",
-        inputId = "autoptt_hcp_btn",
-        div(class = "card-row",
-          p("AUTOPUTT", class = "card-text"),
-          div(class = "text-box",
-            p(autoputt_hcp, class = "card-num")
-          )
-        )
-      )
+    
+    hcp_button("cmb_hcp_btn", "COMBO", combo$hcp),
+    hcp_button("pr3_hcp_btn", "PAR 3", par3$hcp),
+    
+    if (!autoputt) {
+      hcp_button("autoptt_hcp_btn", "AUTOPUTT", aputt$hcp)
     } else {
       div(class = "card-btn-placeholder")
     }
@@ -396,13 +409,6 @@ handicap_rounds_card <- function(rounds, hcp_type) {
   div(class = "table-card",
     h2(class = "card-header", paste(hcp_type, "Rounds Used")),
     make_table(rounds)
-  )
-}
-
-holeout_holes_card <- function(holes) {
-  div(class = "table-card",
-    h2(class = "card-header", "Holeouts"),
-    make_table(holes, format = FALSE)
   )
 }
 
@@ -441,6 +447,14 @@ holeout_card <- function() {
         paste(n_holeouts, ifelse(n_holeouts == 1, "HOLEOUT", "HOLEOUTS"))
       )
     )
+  )
+}
+
+holeout_holes_card <- function(holes) {
+  div(
+    class = "table-card",
+    h2(class = "card-header", "Holeouts"),
+    make_table(holes, format = FALSE)
   )
 }
 
@@ -700,6 +714,7 @@ ui <- page_fluid(
       
       .rounds-table {
         width: 100%;
+        text-transform: uppercase;
       }
       
       .rounds-table th,
@@ -775,7 +790,9 @@ ui <- page_fluid(
     handicap_card(),
     holeout_card(),
     hexbin_card(),
-    putt_card()
+    if (!autoputt) {
+      putt_card()
+    }
   ),
   
   div(class = "anti-page-break"),
@@ -811,9 +828,9 @@ server <- function(input, output, session) {
     
     switch(
       selected_hcp_type(),
-      "Combo" = combo_hcp_rounds,
-      "Par3" = par3_hcp_rounds,
-      "Autoputt" = autoputt_hcp_rounds
+      "Combo" = combo$rounds,
+      "Par3" = par3$rounds,
+      "Autoputt" = aputt$rounds
     )
   })
   
