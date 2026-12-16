@@ -9,6 +9,8 @@ library(bslib)
 library(tidyr)
 library(ggiraph)
 
+#### FONTS ####
+
 font_add(
   family = "Yuyu",
   regular = "www/fonts/Yuyu-Regular.ttf"
@@ -18,6 +20,8 @@ font_add(
   family = "Yuyu Short",
   regular = "www/fonts/YuyuShort-Regular.ttf"
 )
+
+#### FUNCTIONS ####
 
 is_autoputt <- function(x) {
   str_detect(x, regex("autoputt", ignore_case = TRUE))
@@ -113,6 +117,60 @@ make_table <- function(df, format = TRUE) {
   )
 }
 
+make_grid <- function(n) {
+  side <- ceiling(sqrt(n))
+  
+  cell_size <- paste0(
+    pmax(0.66, 10 / side),
+    "rem"
+  )
+  
+  cells <- lapply(seq_len(side^2), function(i) {
+    div(
+      class = if (i <= n) "grid-cell grid-filled" else "grid-cell grid-empty",
+      style = paste0(
+        "width:", cell_size, ";",
+        "height:", cell_size, ";"
+      )
+    )
+  })
+  
+  div(
+    class = "waffle-grid",
+    style = paste0("grid-template-columns: repeat(", side, ", 1fr);"),
+    cells
+  )
+}
+
+theme_yuyu <- function() {
+  theme(
+    plot.background = element_rect(fill = "transparent", color = NA),
+    panel.background = element_rect(fill = "transparent", color = NA),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.line = element_line(
+      color = colors$tertiary,
+      linewidth = 1
+    ),
+    axis.ticks.y = element_line(
+      color = colors$tertiary,
+      linewidth = 1
+    ),
+    axis.ticks.x = element_line(
+      color = colors$tertiary,
+      linewidth = 1
+    ),
+    axis.text = element_text(
+      family = "Yuyu",
+      color = colors$tertiary,
+      size = 30
+    ),
+    plot.margin = margin(0, 0, 0, 0)
+  )
+}
+
+#### CONSTANTS ####
+
 lie_map <- c(
   concrete = "Concrete",
   deeprough = "Deep",
@@ -125,12 +183,16 @@ lie_map <- c(
   tee = "Tee"
 )
 
+#### DATA IMPORT ####
+
 round_data <- fread("tournament_scorecard_data.csv")
 shot_data <- fread("shot_data.csv") %>% 
   mutate(
     `Starting Lie` = lie_map[`Starting Lie`],
     Date = as.Date(Timestamp)
   )
+
+#### DATA PROCESSING ####
 
 round_data <- shot_data %>%
   filter(Hole == 1, `Finishing Lie` == "holeCup") %>% 
@@ -335,63 +397,11 @@ long_holeout <- if (n_holeouts) {
   0
 }
 
-make_grid <- function(n) {
-  side <- ceiling(sqrt(n))
-  
-  cell_size <- paste0(
-    pmax(0.66, 10 / side),
-    "rem"
-  )
-  
-  cells <- lapply(seq_len(side^2), function(i) {
-    div(
-      class = if (i <= n) "grid-cell grid-filled" else "grid-cell grid-empty",
-      style = paste0(
-        "width:", cell_size, ";",
-        "height:", cell_size, ";"
-      )
-    )
-  })
-  
-  div(
-    class = "waffle-grid",
-    style = paste0("grid-template-columns: repeat(", side, ", 1fr);"),
-    cells
-  )
-}
-
-theme_yuyu <- function() {
-  theme(
-    plot.background = element_rect(fill = "transparent", color = NA),
-    panel.background = element_rect(fill = "transparent", color = NA),
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(
-      color = colors$tertiary,
-      linewidth = 1
-    ),
-    axis.ticks.y = element_line(
-      color = colors$tertiary,
-      linewidth = 1
-    ),
-    axis.ticks.x = element_line(
-      color = colors$tertiary,
-      linewidth = 1
-    ),
-    axis.text = element_text(
-      family = "Yuyu",
-      color = "#FFFFFF",
-      size = 30
-    ),
-    plot.margin = margin(0, 0, 0, 0)
-  )
-}
+#### CARDS ####
 
 handicap_card <- function() {
-  div(
-    class = "card",
-    h2("Handicap", class = "card-subheader"),
-    
+  div(class = "card",
+    h2(class = "card-subheader", "Handicap"),
     hcp_button("cmb_hcp_btn", "COMBO", combo$hcp),
     hcp_button("pr3_hcp_btn", "PAR 3", par3$hcp),
     
@@ -532,6 +542,42 @@ long_putts_card <- function(shots) {
   )
 }
 
+navigation_rail <- function() {
+  div(
+    id = "navigation-rail",
+    class = "navigation-rail",
+    actionButton(
+      inputId = "toggle_navigation",
+      label = "",
+      icon = icon("bars", class = "fa-fw"),
+      class = "nav-toggle"
+    ),
+    div(
+      class = "nav-items",
+      actionButton(
+        inputId = "nav_achievements",
+        label = span("Achievements", class = "nav-label"),
+        icon = icon("trophy", class = "fa-fw"),
+        class = "nav-item"
+      ),
+      actionButton(
+        inputId = "nav_home",
+        label = span("Home", class = "nav-label"),
+        icon = icon("house", class = "fa-fw"),
+        class = "nav-item active"
+      ),
+      actionButton(
+        inputId = "nav_stats",
+        label = span("Stats", class = "nav-label"),
+        icon = icon("chart-simple", class = "fa-fw"),
+        class = "nav-item"
+      )
+    )
+  )
+}
+
+#### UI ####
+
 ui <- page_fluid(
   
   tags$head(
@@ -541,6 +587,38 @@ ui <- page_fluid(
       type = "text/css",
       href = "styles.css"
     ),
+    
+    tags$script(HTML("
+      document.addEventListener('DOMContentLoaded', function() {
+        
+        const rail = document.getElementById('navigation-rail');
+        const toggle = document.getElementById('toggle_navigation');
+        const menuIcon = toggle.querySelector('i');
+        
+        toggle.addEventListener('click', function() {
+          const expanded = rail.classList.toggle('expanded');
+        
+          if (expanded) {
+            menuIcon.classList.replace('fa-bars', 'fa-bars-staggered');
+          } else {
+            menuIcon.classList.replace('fa-bars-staggered', 'fa-bars');
+          }
+        });
+        
+        const navItems = document.querySelectorAll('.nav-item');
+        navItems.forEach(function(item) {
+          
+          item.addEventListener('click', function() {
+            
+            navItems.forEach(function(button) {
+              button.classList.remove('active');
+            });
+            
+            this.classList.add('active');
+          });
+        });
+      });
+    ")),
     
     tags$style(HTML(
       glue::glue("
@@ -623,19 +701,20 @@ ui <- page_fluid(
         border-bottom: none !important;
         margin-left: 1rem;
         margin-top: -0.5rem;
+        margin-bottom: 1rem;
       }
       
       .card-text {
         font-family: 'Yuyu Short', sans-serif;
         font-size: 2.4rem;
-        margin: 0;
+        margin: 0 !important;
         padding-left: 0.5rem;
       }
       
       .card-num {
         font-family: 'Yuyu Short', sans-serif;
         font-size: 2.2rem;
-        margin: 0;
+        margin: 0 !important;
       }
       
       .putt-plot-wrapper {
@@ -676,7 +755,7 @@ ui <- page_fluid(
         border-radius: 8px;
         color: white;
         text-align: left;
-        padding: 0.8rem 1rem;
+        padding: 0.5rem 1rem;
         margin-bottom: 1rem;
       }
       
@@ -731,12 +810,11 @@ ui <- page_fluid(
       
       .text-box {
         display: flex;
-        min-width: 6rem;
+        min-width: 5rem;
         border-radius: 8px;
         background-color: var(--tertiary);
         color: white;
-        font-size: 1rem;
-        padding: 0.25rem 0rem;
+        padding: 0.25rem 0;
         align-items: center;
         justify-content: center;
       }
@@ -817,28 +895,158 @@ ui <- page_fluid(
       .grid-container {
         display: flex;
         justify-content: center;
-      }")
+      }
+      
+      
+      .navigation-rail {
+        display: flex;
+        flex-direction: column;
+        width: 4rem;
+        min-width: 4rem;
+        height: 85vh;
+        background-color: var(--primary);
+        padding: 1rem 0;
+        overflow: hidden;
+        transition:
+          width 0.3s ease,
+          min-width 0.3s ease;
+      }
+      
+      .navigation-rail.expanded {
+        width: 14rem;
+        min-width: 14rem;
+      }
+      
+      .nav-item,
+      .nav-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        
+        width: 100%;
+        min-width: 0;
+        height: 3rem;
+        
+        padding: 0 1rem;
+        box-sizing: border-box;
+        margin-bottom: 1rem;
+        
+        border: none;
+        border-radius: 16px;
+        background: transparent;
+        color: white;
+      }
+      
+      .nav-item:hover,
+      .nav-toggle:hover {
+        background-color: var(--tertiary);
+        color: white;
+      }
+      
+      .nav-item.active {
+        background-color: var(--accent);
+        color: white;
+      }
+      
+      .nav-item i,
+      .nav-toggle i {
+        display: static;
+        transform: none;
+        
+        width: 2rem;
+        min-width: 2rem;
+        
+        font-size: 1.6rem;
+        text-align: center;
+        margin: 0 !important;
+        flex-shrink: 0;
+      }
+      
+      .nav-toggle {
+        flex-shrink: 0;
+      }
+      
+      .nav-items {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        flex: 1;
+      }
+      
+      .nav-label {
+        display: none;
+      }
+      
+      .navigation-rail.expanded .nav-label {
+        display: inline;
+        margin-left: 0.75rem;
+        font-family: 'Yuyu', sans-serif;
+        font-size: 2.1rem;
+        white-space: nowrap;
+      }
+      
+      .app-layout {
+        display: flex;
+        width: 100%;
+        align-items: stretch;
+      }
+      
+      .app-content {
+        flex: 1;
+        min-width: 0;
+        padding: 0 1rem;
+      }"
+      )
     )
   ),
   
-  div(class = "page-break"),
-  
-  layout_columns(
-    col_widths = c(3, 3, 3, 3),
-    handicap_card(),
-    holeout_card(),
-    hexbin_card(),
-    if (!autoputt) {
-      putt_card()
-    }
-  ),
-  
-  div(class = "anti-page-break"),
-  
-  uiOutput("detail_card"),
-  
-  div(class = "page-break")
+  div(class = "app-layout",
+    
+    navigation_rail(),
+    
+    div(class = "app-content",
+      
+      div(class = "page-break"),
+      tabsetPanel(
+        id = "active_page",
+        type = "hidden",
+        selected = "home",
+        
+        tabPanelBody(
+          value = "home",
+          
+          layout_columns(
+            col_widths = c(3, 3, 3, 3),
+            
+            handicap_card(),
+            holeout_card(),
+            hexbin_card(),
+            
+            if (!autoputt) {
+              putt_card()
+            }
+          ),
+          div(class = "anti-page-break"),
+          uiOutput("detail_card")
+        ),
+        
+        tabPanelBody(
+          value = "achievements",
+          
+          h2("Achievements")
+        ),
+        tabPanelBody(
+          value = "stats",
+          
+          h2("Statistics")
+        )
+      )
+    )
+  )
 )
+
+#### SERVER ####
 
 server <- function(input, output, session) {
   
@@ -869,6 +1077,30 @@ server <- function(input, output, session) {
       "Combo" = combo$rounds,
       "Par3" = par3$rounds,
       "Autoputt" = aputt$rounds
+    )
+  })
+  
+  observeEvent(input$nav_home, {
+    updateTabsetPanel(
+      session,
+      inputId = "active_page",
+      selected = "home"
+    )
+  })
+  
+  observeEvent(input$nav_achievements, {
+    updateTabsetPanel(
+      session,
+      inputId = "active_page",
+      selected = "achievements"
+    )
+  })
+  
+  observeEvent(input$nav_stats, {
+    updateTabsetPanel(
+      session,
+      inputId = "active_page",
+      selected = "stats"
     )
   })
   
@@ -995,6 +1227,24 @@ server <- function(input, output, session) {
         high = colors$accent,
         trans = "sqrt"
       ) +
+      scale_y_continuous(
+        breaks = function(limits) {
+          seq(
+            ceiling(limits[1] / 25) * 25,
+            floor(limits[2] / 25) * 25,
+            by = 25
+          )
+        }
+      ) +
+      scale_x_continuous(
+        breaks = function(limits) {
+          seq(
+            ceiling(limits[1] / 50) * 50,
+            floor(limits[2] / 50) * 50,
+            by = 50
+          )
+        }
+      ) +
       labs(x = NULL, y = NULL) + 
       annotate(
         "text",
@@ -1019,27 +1269,6 @@ server <- function(input, output, session) {
       theme_yuyu()
   })
   
-  output$handicap_plot <- renderPlot(
-    bg = "transparent", {
-      
-    rounds <- get_selected_hcp_rounds() %>% 
-      mutate(Date = as.Date(Date, format = "%m/%d/%Y"))
-    
-    ggplot(rounds, aes(x = Date, y = HCP)) + 
-      geom_step(linewidth = 1.5, color = colors$accent) + 
-      geom_point(size = 2, color = colors$tertiary) + 
-      scale_y_reverse(
-        breaks = seq(
-          floor(min(rounds$HCP, na.rm = TRUE)),
-          ceiling(max(rounds$HCP, na.rm = TRUE)),
-          by = 1
-        )
-      ) + 
-      ylab("HANDICAP") +
-      xlab("DATE") +
-      theme_minimal() +
-      theme_yuyu()
-  })
   
   output$putt_radial <- renderGirafe({
     
