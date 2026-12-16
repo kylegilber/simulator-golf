@@ -406,17 +406,20 @@ handicap_card <- function() {
 }
 
 handicap_rounds_card <- function(rounds, hcp_type) {
-  div(class = "table-card",
+  div(
+    class = "table-card",
     h2(class = "card-header", paste(hcp_type, "Rounds Used")),
     make_table(rounds)
   )
 }
 
 history_card <- function(rounds) {
-  div(class = "table-card",
+  div(
+    class = "table-card",
     div(class = "card-title-row",
       h2("Round History", class = "card-header"),
-      actionButton(class = "card-corner-btn",
+      actionButton(
+        class = "card-corner-btn",
         inputId = "expand_history",
         NULL,
         icon = icon("expand")
@@ -427,23 +430,29 @@ history_card <- function(rounds) {
 }
 
 holeout_card <- function() {
-  div(class = "card",
-    div(class = "card-title-row",
-      h4(class = "level-text",
+  div(
+    class = "card",
+    div(
+      class = "card-title-row",
+      h4(
+        class = "level-text",
         sprintf(
           "LONG: %.0f YD",
           max(holeouts$`Starting Distance To Pin (yd)`)
         )
       ),
-      actionButton(class = "card-corner-btn",
+      actionButton(
+        class = "card-corner-btn",
         inputId = "expand_holes",
         NULL,
         icon = icon("ellipsis")
       )
     ),
     div(class = "waffle-container", make_grid(n_holeouts)),
-    div(class = "grid-container",
-      h3(class = "grid-title",
+    div(
+      class = "grid-container",
+      h3(
+        class = "grid-title",
         paste(n_holeouts, ifelse(n_holeouts == 1, "HOLEOUT", "HOLEOUTS"))
       )
     )
@@ -459,7 +468,8 @@ holeout_holes_card <- function(holes) {
 }
 
 hexbin_card <- function() {
-  div(class = "card",
+  div(
+    class = "card",
     plotOutput(
       "hexbin_plot",
       height = "100%",
@@ -469,29 +479,49 @@ hexbin_card <- function() {
 }
 
 putt_card <- function() {
-  div(class = "grid-card",
-    div(class = "card-title-row",
-      h4(class = "level-text",
-         sprintf(
-           "LONG: %.0f FT",
-           max(
-             putts$`Total Distance (yd)`[putts$`Finishing Lie` == "holeCup"] * 3
-            )
-         )
+  div(
+    class = "grid-card",
+    div(
+      class = "card-title-row",
+      h4(
+        class = "level-text",
+        sprintf(
+          "LONG: %.0f FT",
+          max(
+            putts$`Total Distance (yd)`[putts$`Finishing Lie` == "holeCup"] * 3
+          )
+        )
+      ),
+      actionButton(
+        class = "card-corner-btn",
+        inputId = "expand_putts",
+        NULL,
+        icon = icon("ellipsis")
       )
     ),
-    div(class = "putt-plot-wrapper",
+    div(
+      class = "putt-plot-wrapper",
       girafeOutput(
         "putt_radial",
         height = "100%",
         width = "100%"
       )
     ),
-    div(class = "title-container",
-      h3(class = "grid-title",
-         paste(sum(putt_plot$`Made#`, na.rm = TRUE) / 2, "PUTTS MADE")
+    div(
+      class = "title-container",
+      h3(
+        class = "grid-title",
+        paste(sum(putt_plot$`Made#`, na.rm = TRUE) / 2, "PUTTS MADE")
       )
     )
+  )
+}
+
+long_putts_card <- function(shots) {
+  div(
+    class = "table-card",
+    h2(class = "card-header", "Long Putts"),
+    make_table(shots, format = FALSE)
   )
 }
 
@@ -838,6 +868,10 @@ server <- function(input, output, session) {
     toggle_event("Holeouts")
   })
   
+  observeEvent(input$expand_putts, {
+    toggle_event("Putts")
+  })
+  
   observeEvent(input$cmb_hcp_btn, {
     toggle_event("Handicap", "Combo")
   })
@@ -882,6 +916,25 @@ server <- function(input, output, session) {
           )
         
         handicap_rounds_card(rounds, selected_hcp_type())
+      },
+      
+      "Putts" = {
+        made <- putts %>% 
+          filter(`Finishing Lie` == "holeCup") %>% 
+          select(
+            EVENT = "Tournament",
+            DATE = "Date",
+            COURSE = "Course",
+            HOLE = "Hole",
+            `DIST (FT)` = "Total Distance (yd)"
+          ) %>% 
+          mutate(
+            `DIST (FT)` = round(`DIST (FT)` * 3, 1)
+          ) %>% 
+          arrange(desc(`DIST (FT)`)) %>% 
+          slice_head(n = 10)
+        
+        long_putts_card(made)
       },
       
       "Holeouts" = {
@@ -981,7 +1034,7 @@ server <- function(input, output, session) {
   })
   
   output$putt_radial <- renderGirafe({
-      
+    
     p <- ggplot(putt_plot) + 
       geom_rect_interactive(
         aes(
