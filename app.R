@@ -27,12 +27,6 @@ is_scramble <- function(x) {
   str_detect(x, regex("scramble|shamble", ignore_case = TRUE))
 }
 
-distinctions <- c(
-  "Timestamp",
-  "Starting Distance To Pin (yd)",
-  "Starting Distance To Pin (m)"
-)
-
 hcp_button <- function(id, label, value) {
   actionButton(
     class = "card-btn",
@@ -80,12 +74,16 @@ format_table <- function(df) {
   df %>% 
     mutate(
       across(
-        where(is.numeric) & !all_of(c("ROUND", "SCORE")),
+        where(is.numeric) & -c("ROUND", "SCORE"),
         ~ ifelse(is.na(.), "", ifelse(. > 0, paste0("+", .), as.character(.)))
       ),
       across(
         everything(),
         ~ replace(.x, is.na(.x), "")
+      ),
+      across(
+        where(~ inherits(.x, "Date")),
+        ~ format(.x, "%m/%d/%Y")
       )
     )
 }
@@ -131,7 +129,7 @@ round_data <- fread("tournament_scorecard_data.csv")
 shot_data <- fread("shot_data.csv") %>% 
   mutate(
     `Starting Lie` = lie_map[`Starting Lie`],
-    Date = format(as.POSIXct(Timestamp), "%m/%d/%Y")
+    Date = as.Date(Timestamp)
   )
 
 round_data <- shot_data %>%
@@ -210,7 +208,14 @@ if (autoputt) {
     ) %>% 
     arrange(Timestamp) %>% 
     distinct(across(-Timestamp), .keep_all = TRUE) %>% 
-    distinct(across(-distinctions), .keep_all = TRUE) %>% 
+    distinct(across(-c(
+          Timestamp,
+          `Starting Distance To Pin (yd)`,
+          `Starting Distance To Pin (m)`
+        )
+      ),
+      .keep_all = TRUE
+    ) %>% 
     arrange(desc(Timestamp)) %>% 
     mutate(
       `Starting Distance To Pin (yd)` = if_else(
@@ -268,16 +273,17 @@ if (autoputt) {
       )
     )
   
-  buckets <- putt_map %>% 
-    distinct(Bucket, Count) %>% 
-    arrange(Bucket) %>% 
-    mutate(
-      xmax = cumsum(Count),
-      xmin = lag(xmax, default = 0)
-    )
-  
   putt_plot <- putt_map %>% 
-    left_join(buckets, by = c("Bucket", "Count")) %>% 
+    left_join(
+      putt_map %>% 
+        distinct(Bucket, Count) %>% 
+        arrange(Bucket) %>% 
+        mutate(
+          xmax = cumsum(Count),
+          xmin = lag(xmax, default = 0)
+        ),
+      by = c("Bucket", "Count")
+    ) %>% 
     group_by(Bucket) %>% 
     mutate(
       ymax = cumsum(`%`),
@@ -298,17 +304,18 @@ par3 <- get_hcp_info(
   round_data %>% filter(Tee == "Par3")
 )
 
-combo_rounds <- round_data %>% 
+combo <- get_hcp_info(
+  round_data %>% 
   drop_na() %>% 
   filter(
     Tee != "Par3",
     !is_autoputt(Tournament),
-    !is_scramble(Tournament))
+    !is_scramble(Tournament)
+  )
+)
 
-combo <- get_hcp_info(combo_rounds)
-
-
-rm(lie_map, calculate_hcp, get_hcp_rounds, combo_rounds, get_hcp_info)
+rm(lie_map, calculate_hcp, get_hcp_rounds, get_hcp_info, center,
+  is_autoputt, is_scramble, putt_map, autoputt_rounds)
 
 holeouts <- shot_data %>% 
   filter(
@@ -322,27 +329,18 @@ holeouts <- shot_data %>%
 
 n_holeouts <- nrow(holeouts)
 
+long_holeout <- if (n_holeouts) {
+  max(holeouts$`Total Distance (yd)`)
+} else {
+  0
+}
+
 make_grid <- function(n) {
   side <- ceiling(sqrt(n))
   
-  cell_size <- case_when(
-    n <= 4  ~ "5.6rem",
-    n <= 9  ~ "3.8rem",
-    n <= 16 ~ "2.8rem",
-    n <= 25 ~ "2.2rem",
-    n <= 36 ~ "1.8rem",
-    n <= 49 ~ "1.5rem",
-    n <= 64 ~ "1.25rem",
-    n <= 81 ~ "1.1rem",
-    n <= 100 ~ "0.98rem",
-    n <= 121 ~ "0.88rem",
-    n <= 144 ~ "0.78rem",
-    n <= 169 ~ "0.7rem",
-    n <= 196 ~ "0.62rem",
-    n <= 225 ~ "0.58rem",
-    n <= 256 ~ "0.54rem",
-    n <= 289 ~ "0.49rem",
-    TRUE ~ "0.25rem"
+  cell_size <- paste0(
+    pmax(0.66, 10 / side),
+    "rem"
   )
   
   cells <- lapply(seq_len(side^2), function(i) {
@@ -408,7 +406,10 @@ handicap_card <- function() {
 handicap_rounds_card <- function(rounds, hcp_type) {
   div(
     class = "table-card",
-    h2(class = "card-header", paste(hcp_type, "Rounds Used")),
+    div(
+      class = "card-title-row",
+      h2(class = "card-header", paste(hcp_type, "Rounds Used"))
+    ),
     make_table(rounds)
   )
 }
@@ -438,7 +439,7 @@ holeout_card <- function() {
         class = "level-text",
         sprintf(
           "LONG: %.0f YD",
-          max(holeouts$`Starting Distance To Pin (yd)`)
+          long_holeout
         )
       ),
       actionButton(
@@ -462,7 +463,10 @@ holeout_card <- function() {
 holeout_holes_card <- function(holes) {
   div(
     class = "table-card",
-    h2(class = "card-header", "Holeouts"),
+    div(
+      class = "card-title-row",
+      h2(class = "card-header", "Holeouts")
+    ),
     make_table(holes, format = FALSE)
   )
 }
@@ -520,7 +524,10 @@ putt_card <- function() {
 long_putts_card <- function(shots) {
   div(
     class = "table-card",
-    h2(class = "card-header", "Long Putts"),
+    div(
+      class = "card-title-row",
+      h2(class = "card-header", "Long Putts")
+    ),
     make_table(shots, format = FALSE)
   )
 }
@@ -632,9 +639,9 @@ ui <- page_fluid(
       }
       
       .putt-plot-wrapper {
-        transform: scale(0.85);
+        transform: scale(0.9);
         transform-origin: center center;
-        margin-top: -2rem;
+        margin-top: -2.5rem;
         margin-bottom: -2rem;
       }
       
@@ -719,6 +726,7 @@ ui <- page_fluid(
         display: flex;
         justify-content: space-between;
         align-items: flex-start;
+        margin-top: -0.5rem;
       }
       
       .text-box {
