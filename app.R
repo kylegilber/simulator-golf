@@ -48,22 +48,31 @@ hcp_button <- function(id, label, value) {
 }
 
 get_hcp_rounds <- function(rounds) {
+  
   data <- rounds %>% 
-    slice_head(n = 20)
+    slice_head(n = 20) %>% 
+    select(
+      EVENT = "Tournament",
+      DATE = "Date",
+      ROUND = "Round",
+      SCORE = "Score (Gross)",
+      GROSS = "To Par (Gross)",
+      `HCP DIFF` = "Differential"
+    )
   
   n_best <- min(8, max(4, floor(0.4 * nrow(data))))
   
   data %>% 
     slice_min(
-      Differential,
+      `HCP DIFF`,
       n = n_best,
       with_ties = FALSE
     ) %>% 
-    arrange(desc(`Registration Data`))
+    arrange(desc(DATE))
 }
 
 calculate_hcp <- function(rounds) {
-  round(mean(rounds$Differential), 1)
+  round(mean(rounds$`HCP DIFF`), 1)
 }
 
 get_hcp_info <- function(rounds) {
@@ -75,21 +84,57 @@ get_hcp_info <- function(rounds) {
   )
 }
 
+get_handicap <- function(rounds) {
+  rounds <- rounds %>% 
+    slice_head(n = 20) %>% 
+    select(
+      EVENT = "Tournament",
+      DATE = "Date",
+      ROUND = "Round",
+      SCORE = "Score (Gross)",
+      GROSS = "To Par (Gross)",
+      `HCP DIFF` = "Differential"
+    )
+  
+  n_best <- min(8, max(4, floor(0.4 * nrow(rounds))))
+  
+  hcp_rounds <- rounds %>% 
+    slice_min(
+      `HCP DIFF`,
+      n = n_best,
+      with_ties = FALSE
+    ) %>% 
+    arrange(desc(DATE))
+  
+  list(
+    rounds = hcp_rounds,
+    hcp = if (nrow(hcp_rounds)) {
+      round(mean(hcp_rounds$`HCP DIFF`), 1)
+    } else {
+      NA_real_
+    }
+  )
+}
+
 format_table <- function(df) {
   df %>% 
     mutate(
       EVENT = str_remove(EVENT, "\\[.*"),
       across(
-        where(is.numeric) & -c("ROUND", "SCORE"),
-        ~ ifelse(is.na(.), "", ifelse(. > 0, paste0("+", .), as.character(.)))
+        where(~ inherits(.x, "Date")),
+        ~ format(.x, "%m/%d/%Y")
+      ),
+      across(
+        where(is.numeric) & -any_of(c("ROUND", "SCORE")),
+        ~ if_else(
+          .x > 0, 
+          paste0("+", .x),
+          as.character(.x)
+        )
       ),
       across(
         everything(),
-        ~ replace(.x, is.na(.x), "")
-      ),
-      across(
-        where(~ inherits(.x, "Date")),
-        ~ format(.x, "%m/%d/%Y")
+        ~ replace_na(as.character(.x), "")
       )
     )
 }
@@ -120,54 +165,25 @@ make_table <- function(df, format = TRUE) {
 }
 
 make_grid <- function(n) {
-  side <- ceiling(sqrt(n))
-  
-  cell_size <- paste0(
-    pmax(0.66, 10 / side),
-    "rem"
-  )
+  side <- max(1, ceiling(sqrt(n)))
+  cell_size <- paste0(pmax(0.66, 10 / side), "rem")
   
   cells <- lapply(seq_len(side^2), function(i) {
     div(
-      class = if (i <= n) "grid-cell grid-filled" else "grid-cell grid-empty",
-      style = paste0(
-        "width:", cell_size, ";",
-        "height:", cell_size, ";"
+      class = paste(
+        "grid-cell",
+        ifelse(i <= n, "grid-filled", "grid-empty")
       )
     )
   })
   
   div(
     class = "waffle-grid",
-    style = paste0("grid-template-columns: repeat(", side, ", 1fr);"),
+    style = paste0(
+      "grid-template-columns: repeat(", side, ", 1fr);",
+      "--cell-size:", cell_size, ";"
+    ),
     cells
-  )
-}
-
-theme_yuyu <- function() {
-  theme(
-    plot.background = element_rect(fill = "transparent", color = NA),
-    panel.background = element_rect(fill = "transparent", color = NA),
-    panel.grid.major = element_blank(),
-    panel.grid.minor = element_blank(),
-    axis.line = element_line(
-      color = colors$tertiary,
-      linewidth = 1
-    ),
-    axis.ticks.y = element_line(
-      color = colors$tertiary,
-      linewidth = 1
-    ),
-    axis.ticks.x = element_line(
-      color = colors$tertiary,
-      linewidth = 1
-    ),
-    axis.text = element_text(
-      family = "Yuyu",
-      color = colors$tertiary,
-      size = 30
-    ),
-    plot.margin = margin(0, 0, 0, 0)
   )
 }
 
@@ -189,8 +205,8 @@ lie_map <- c(
 
 #### DATA IMPORT ####
 
-shot_data <- fread("shot_data_autoputt.csv")
-round_data <- fread("tournament_scorecard_data_autoputt.csv")
+shot_data <- fread("shot_data.csv")
+round_data <- fread("tournament_scorecard_data.csv")
 
 #### DATA PROCESSING ####
 
@@ -205,8 +221,6 @@ shot_data <- shot_data %>%
     
   ) %>% 
   ungroup()
-
-rm(lie_map)
 
 round_data <- shot_data %>%
   filter(Hole == 1, `Finishing Lie` == "Hole") %>% 
@@ -237,9 +251,7 @@ shot_data <- shot_data %>%
     relationship = "many-to-one"
   )
 
-rm(hole_data)
-
-history <- round_data %>%
+round_history <- round_data %>%
   select(
     EVENT = "Tournament",
     TOUR = "Tour",
@@ -249,6 +261,44 @@ history <- round_data %>%
     GROSS = "To Par (Gross)",
     NET = "To Par (Net)"
   )
+
+hexbin_data <- shot_data %>% 
+  select(
+    DISTANCE = "Total Distance (yd)",
+    BALLSPEED = "Ballspeed (mph)",
+    LIE = "Starting Lie"
+  ) %>% 
+  filter(
+    DISTANCE < quantile(DISTANCE, 0.99, na.rm = TRUE),
+    LIE != "Green"
+  )
+
+holeouts <- shot_data %>% 
+  filter(
+    `Starting Lie` != "Green",
+    `Finishing Lie` == "Hole",
+    near(`Starting Distance To Pin (yd)`, `Total Distance (yd)`, tol = 0.1),
+    !near(`Carry (yd)`, 0),
+    !near(Spin, 0),
+    !near(`Roll (yd)`, `Total Distance (yd)`)
+  ) %>% 
+  transmute(
+    EVENT = `Tournament`,
+    DATE = `Date`,
+    COURSE = `Course`,
+    HOLE = `Hole`,
+    `DIST (YD)` = round(`Starting Distance To Pin (yd)`, 1),
+    `CARRY (YD)` = round(`Carry (yd)`, 1),
+    `ROLL (YD)` = round(`Roll (yd)`, 1)
+  )
+
+n_holeouts <- nrow(holeouts)
+
+long_holeout <- if (n_holeouts) {
+  max(holeouts$`DIST (YD)`)
+} else {
+  0
+}
 
 autoputt <- all(
   is_autoputt(round_data$Tour[!is.na(round_data$Tour)])
@@ -300,11 +350,11 @@ if (autoputt) {
       !(is_scramble(Tournament) & `Starting Distance To Pin (yd)` == 0)
     ) %>% 
     arrange(Timestamp) %>% 
-    distinct(across(-Timestamp), .keep_all = TRUE) %>% 
-    distinct(across(-c(
-          Timestamp,
-          `Starting Distance To Pin (yd)`,
-          `Starting Distance To Pin (m)`
+    distinct(
+      across(-c(
+        Timestamp,
+        `Starting Distance To Pin (yd)`,
+        `Starting Distance To Pin (m)`
         )
       ),
       .keep_all = TRUE
@@ -320,6 +370,25 @@ if (autoputt) {
         `Starting Distance To Pin (yd)`
       )
     )
+  
+  putts_made <- putts %>% 
+    filter(`Finishing Lie` == "Hole") %>% 
+    transmute(
+      EVENT = `Tournament`,
+      DATE = `Date`,
+      COURSE = `Course`,
+      HOLE = `Hole`,
+      `DIST (FT)` = round(`Total Distance (yd)` * 3, 0)
+    ) %>% 
+    arrange(desc(`DIST (FT)`))
+  
+  n_putts_made <- nrow(putts_made)
+  
+  long_putt <- if (n_putts_made) {
+    max(putts_made$`DIST (FT)`, na.rm = TRUE)
+  } else {
+    0
+  }
   
   putt_map <- putts %>% 
     mutate(
@@ -366,16 +435,11 @@ if (autoputt) {
       )
     )
   
-  putt_plot <- putt_map %>% 
-    left_join(
-      putt_map %>% 
-        distinct(Bucket, Count) %>% 
-        arrange(Bucket) %>% 
-        mutate(
-          xmax = cumsum(Count),
-          xmin = lag(xmax, default = 0)
-        ),
-      by = c("Bucket", "Count")
+  putt_data <- putt_map %>% 
+    arrange(Bucket, Result) %>% 
+    mutate(
+      xmax = cumsum(if_else(!duplicated(Bucket), Count, 0)),
+      xmin = xmax - Count
     ) %>% 
     group_by(Bucket) %>% 
     mutate(
@@ -390,7 +454,7 @@ if (autoputt) {
     ) %>% 
     ungroup()
   
-  putt_plot$tooltip[putt_plot$Result == "Center"] <- NA
+  putt_data$tooltip[putt_data$Result == "Center"] <- NA
 }
 
 par3 <- get_hcp_info(
@@ -406,27 +470,6 @@ combo <- get_hcp_info(
     !is_scramble(Tournament)
   )
 )
-
-rm(calculate_hcp, get_hcp_rounds, get_hcp_info, center,
-  is_autoputt, is_scramble, putt_map, autoputt_rounds)
-
-holeouts <- shot_data %>% 
-  filter(
-    `Starting Lie` != "Green",
-    `Finishing Lie` == "Hole",
-    near(`Starting Distance To Pin (yd)`, `Total Distance (yd)`, tol = 0.1),
-    !near(`Carry (yd)`, 0),
-    !near(Spin, 0),
-    !near(`Roll (yd)`, `Total Distance (yd)`)
-  )
-
-n_holeouts <- nrow(holeouts)
-
-long_holeout <- if (n_holeouts) {
-  max(holeouts$`Total Distance (yd)`)
-} else {
-  0
-}
 
 #### CARDS ####
 
@@ -528,12 +571,7 @@ putt_card <- function() {
       class = "card-title-row",
       h4(
         class = "level-text",
-        sprintf(
-          "LONG: %.0f FT",
-          max(
-            putts$`Total Distance (yd)`[putts$`Finishing Lie` == "Hole"] * 3
-          )
-        )
+        sprintf("LONG: %.0f FT", long_putt)
       ),
       actionButton(
         class = "card-corner-btn",
@@ -554,7 +592,7 @@ putt_card <- function() {
       class = "title-container",
       h3(
         class = "grid-title",
-        paste(sum(putt_plot$`Made#`, na.rm = TRUE) / 2, "PUTTS MADE")
+        paste(n_putts_made, "PUTTS MADE")
       )
     )
   )
@@ -896,6 +934,8 @@ ui <- page_fluid(
       }
       
       .grid-cell {
+        width: var(--cell-size);
+        height: var(--cell-size);
         border-radius: 4px;
         transform: scaleY(-1);
       }
@@ -979,7 +1019,7 @@ ui <- page_fluid(
       
       .nav-item i,
       .nav-toggle i {
-        display: static;
+        position: static;
         transform: none;
         
         width: 2rem;
@@ -1063,11 +1103,8 @@ ui <- page_fluid(
         tabPanelBody(
           value = "achievements",
           
-          layout_columns(
-            col_widths = c(3, 3, 3, 3),
-            
-            holeout_card()
-          )
+          # !!! Prevent duplicate input$ ids caused by calling the same card twice
+          # holeout_card()
         ),
         tabPanelBody(
           value = "stats",
@@ -1161,6 +1198,8 @@ server <- function(input, output, session) {
     toggle_event("Lifetime")
   })
   
+  #### HOME DETAIL TABLE ####
+  
   output$detail_card <- renderUI({
     req(active_event())
     
@@ -1168,68 +1207,25 @@ server <- function(input, output, session) {
       active_event(),
       
       "Recent" = {
-        history_card(history, 4)
+        history_card(round_history, 4)
       },
       
       "Lifetime" = {
-        history_card(history)
+        history_card(round_history)
       },
       
-      "Handicap" = {
-        rounds <- get_selected_hcp_rounds() %>% 
-          select(
-            EVENT = "Tournament",
-            DATE = "Date",
-            ROUND = "Round",
-            SCORE = "Score (Gross)",
-            GROSS = "To Par (Gross)",
-            `HCP DIFF` = "Differential"
-          )
-        
-        handicap_rounds_card(rounds, selected_hcp_type())
-      },
+      "Handicap" = handicap_rounds_card(
+        get_selected_hcp_rounds(),
+        selected_hcp_type()
+      ),
       
-      "Putts" = {
-        made <- putts %>% 
-          filter(`Finishing Lie` == "Hole") %>% 
-          select(
-            EVENT = "Tournament",
-            DATE = "Date",
-            COURSE = "Course",
-            HOLE = "Hole",
-            `DIST (FT)` = "Total Distance (yd)"
-          ) %>% 
-          mutate(
-            `DIST (FT)` = round(`DIST (FT)` * 3, 1)
-          ) %>% 
-          arrange(desc(`DIST (FT)`)) %>% 
-          slice_head(n = 10)
-        
-        long_putts_card(made)
-      },
+      "Putts" = long_putts_card(slice_head(putts_made,n = 10)),
       
-      "Holeouts" = {
-        holes <- holeouts %>% 
-          select(
-            EVENT = "Tournament",
-            DATE = "Date",
-            COURSE = "Course",
-            HOLE = "Hole",
-            `DIST (YD)` = "Starting Distance To Pin (yd)",
-            `CARRY (YD)` = "Carry (yd)",
-            `ROLL (YD)` = "Roll (yd)"
-          ) %>% 
-          mutate(
-            across(
-              c(`DIST (YD)`, `CARRY (YD)`, `ROLL (YD)`),
-              ~ round(.x, 1)
-            )
-          )
-        holeout_holes_card(holes)
-      }
+      "Holeouts" = holeout_holes_card(holeouts)
     )
   })
   
+  #### HEXBIN ####
   
   output$hexbin_plot <- renderPlot(bg = "transparent", {
     req(
@@ -1237,21 +1233,7 @@ server <- function(input, output, session) {
       session$clientData$output_hexbin_plot_height
     )
     
-    plot_data <- shot_data %>% 
-      mutate(
-        Distance = round(`Total Distance (yd)`),
-        Ballspeed = round(`Ballspeed (mph)`)
-      )
-    
-    cutoff <- quantile(plot_data$Distance, 0.99, na.rm = TRUE)
-    
-    plot_data <- plot_data %>% 
-      filter(
-        Distance < cutoff,
-        `Starting Lie` != "Green"
-      )
-    
-    ggplot(plot_data, aes(x = Distance, y = Ballspeed)) +
+    ggplot(hexbin_data, aes(x = DISTANCE, y = BALLSPEED)) +
       geom_hex(bins = 14, show.legend = FALSE, na.rm = TRUE) + 
       scale_fill_gradient(
         low = colors$accent_dark,
@@ -1280,7 +1262,7 @@ server <- function(input, output, session) {
       annotate(
         "text",
         x = 5,
-        y = quantile(range(plot_data$Ballspeed, na.rm = TRUE), 0.75),
+        y = quantile(range(hexbin_data$BALLSPEED, na.rm = TRUE), 0.75),
         label = "BALLSPEED (MPH)",
         angle = 90,
         color = "white",
@@ -1289,7 +1271,7 @@ server <- function(input, output, session) {
       ) +
       annotate(
         "text",
-        x = mean(range(plot_data$Distance, na.rm = TRUE)),
+        x = mean(range(hexbin_data$DISTANCE, na.rm = TRUE)),
         y = 5,
         label = "DISTANCE (YD)",
         color = "white",
@@ -1297,13 +1279,37 @@ server <- function(input, output, session) {
         size = 18
       ) +
       theme_minimal() +
-      theme_yuyu()
+      theme(
+        plot.background = element_rect(fill = "transparent", color = NA),
+        panel.background = element_rect(fill = "transparent", color = NA),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(
+          color = colors$tertiary,
+          linewidth = 1
+        ),
+        axis.ticks.y = element_line(
+          color = colors$tertiary,
+          linewidth = 1
+        ),
+        axis.ticks.x = element_line(
+          color = colors$tertiary,
+          linewidth = 1
+        ),
+        axis.text = element_text(
+          family = "Yuyu",
+          color = colors$tertiary,
+          size = 30
+        ),
+        plot.margin = margin(0, 0, 0, 0)
+      )
   })
   
+  #### RADIAL HEAT MAP ####
   
   output$putt_radial <- renderGirafe({
     
-    p <- ggplot(putt_plot) + 
+    p <- ggplot(putt_data) + 
       geom_rect_interactive(
         aes(
           xmin = xmin,
