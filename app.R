@@ -218,7 +218,10 @@ shot_data <- shot_data %>%
     `Starting Lie` = lie_map[`Starting Lie`],
     `Finishing Lie` = lie_map[`Finishing Lie`],
     Round = cumsum(Hole == 1 & lag(Hole, default = 0) != 1)
-    
+  ) %>% 
+  group_by(Tournament, Hole, Round) %>% 
+  mutate(
+    Stroke = row_number()
   ) %>% 
   ungroup()
 
@@ -249,6 +252,24 @@ shot_data <- shot_data %>%
     hole_data,
     by = c("Tournament", "Round", "Hole"),
     relationship = "many-to-one"
+  ) %>%
+  filter(
+    is.na(Gross) | Stroke <= Gross
+  ) %>% 
+  mutate(
+    Score = Gross - Par,
+    Result = case_when(
+      is.na(Score) ~ NA,
+      Score == -3 & Par == 5 ~ "Albatross",
+      Score == -3 ~ "Ace",
+      Score == -2 & Par == 3 ~ "Ace",
+      Score == -2 ~ "Eagle",
+      Score == -1 ~ "Birdie",
+      Score == 0 ~ "Par",
+      Score == 1 ~ "Bogey",
+      Score == 2 ~ "Double",
+      TRUE ~ "Triple+"
+    )
   )
 
 round_history <- round_data %>%
@@ -1119,6 +1140,8 @@ ui <- page_fluid(
 #### SERVER ####
 
 server <- function(input, output, session) {
+  
+  #### OBSERVERS ####
   
   selected_hcp_type <- reactiveVal(NULL)
   
