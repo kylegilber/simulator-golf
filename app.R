@@ -1,3 +1,4 @@
+#### PACKAGES ####
 library(shiny)
 library(dplyr)
 library(data.table)
@@ -77,6 +78,7 @@ get_hcp_info <- function(rounds) {
 format_table <- function(df) {
   df %>% 
     mutate(
+      EVENT = str_remove(EVENT, "\\[.*"),
       across(
         where(is.numeric) & -c("ROUND", "SCORE"),
         ~ ifelse(is.na(.), "", ifelse(. > 0, paste0("+", .), as.character(.)))
@@ -176,39 +178,68 @@ lie_map <- c(
   deeprough = "Deep",
   fairway = "Fairway",
   green = "Green",
+  holeCup = "Hole",
   pinestraw = "Pine",
   rough = "Rough",
   sand = "Sand",
   semirough = "Semi",
-  tee = "Tee"
+  tee = "Tee",
+  Rough = "Rough"
 )
 
 #### DATA IMPORT ####
 
-round_data <- fread("tournament_scorecard_data.csv")
-shot_data <- fread("shot_data.csv") %>% 
-  mutate(
-    `Starting Lie` = lie_map[`Starting Lie`],
-    Date = as.Date(Timestamp)
-  )
+shot_data <- fread("shot_data_autoputt.csv")
+round_data <- fread("tournament_scorecard_data_autoputt.csv")
 
 #### DATA PROCESSING ####
 
-round_data <- shot_data %>%
-  filter(Hole == 1, `Finishing Lie` == "holeCup") %>% 
+shot_data <- shot_data %>% 
+  arrange(Tournament, Timestamp) %>% 
   group_by(Tournament) %>% 
-  arrange(Timestamp) %>% 
   mutate(
-    Round = row_number()
+    Date = as.Date(Timestamp),
+    `Starting Lie` = lie_map[`Starting Lie`],
+    `Finishing Lie` = lie_map[`Finishing Lie`],
+    Round = cumsum(Hole == 1 & lag(Hole, default = 0) != 1)
+    
   ) %>% 
-  ungroup() %>% 
+  ungroup()
+
+rm(lie_map)
+
+round_data <- shot_data %>%
+  filter(Hole == 1, `Finishing Lie` == "Hole") %>% 
+  distinct(Tournament, Round, .keep_all = TRUE) %>% 
   select("Date", "Tournament", "Round") %>% 
   left_join(round_data, by = c("Tournament", "Round")) %>% 
-  arrange(desc(`Registration Data`)) %>% 
-  mutate(Tournament = str_remove(Tournament, "\\[.*"))
+  arrange(desc(Date), desc(Round))
+
+hole_data <- round_data %>% 
+  select(
+    "Tournament",
+    "Round",
+    "HCP",
+    matches("^Hole \\d+ (Par|Index|Gross|Net)$")
+  ) %>% 
+  pivot_longer(
+    cols = starts_with("Hole "),
+    names_to = c("Hole", ".value"),
+    names_pattern = "Hole (\\d+) (Par|Index|Gross|Net)",
+    names_transform = list(Hole = as.integer)
+  ) %>% 
+  drop_na()
+
+shot_data <- shot_data %>% 
+  left_join(
+    hole_data,
+    by = c("Tournament", "Round", "Hole"),
+    relationship = "many-to-one"
+  )
+
+rm(hole_data)
 
 history <- round_data %>%
-  arrange(desc(Date), desc(Round)) %>% 
   select(
     EVENT = "Tournament",
     TOUR = "Tour",
@@ -265,7 +296,7 @@ if (autoputt) {
       `Carry (yd)` == 0,
       Gimme == 0,
       !is_autoputt(Tournament),
-      !(`Total Distance (yd)` < 1.66 & `Finishing Lie` == "holeCup"),
+      !(`Total Distance (yd)` < 1.66 & `Finishing Lie` == "Hole"),
       !(is_scramble(Tournament) & `Starting Distance To Pin (yd)` == 0)
     ) %>% 
     arrange(Timestamp) %>% 
@@ -301,7 +332,7 @@ if (autoputt) {
     group_by(Bucket) %>% 
     summarise(
       Count = n(),
-      `Made#` = sum(`Finishing Lie` == "holeCup"),
+      `Made#` = sum(`Finishing Lie` == "Hole"),
       `Missed#` = Count - `Made#`,
       Made = `Made#` / Count,
       Missed = 1 - Made,
@@ -376,13 +407,13 @@ combo <- get_hcp_info(
   )
 )
 
-rm(lie_map, calculate_hcp, get_hcp_rounds, get_hcp_info, center,
+rm(calculate_hcp, get_hcp_rounds, get_hcp_info, center,
   is_autoputt, is_scramble, putt_map, autoputt_rounds)
 
 holeouts <- shot_data %>% 
   filter(
     `Starting Lie` != "Green",
-    `Finishing Lie` == "holeCup",
+    `Finishing Lie` == "Hole",
     near(`Starting Distance To Pin (yd)`, `Total Distance (yd)`, tol = 0.1),
     !near(`Carry (yd)`, 0),
     !near(Spin, 0),
@@ -424,19 +455,17 @@ handicap_rounds_card <- function(rounds, hcp_type) {
   )
 }
 
-history_card <- function(rounds) {
-  div(
-    class = "table-card",
+history_card <- function(rounds, n = Inf) {
+  div(class = "table-card",
     div(class = "card-title-row",
       h2("Round History", class = "card-header"),
-      actionButton(
-        class = "card-corner-btn",
+      actionButton(class = "card-corner-btn",
         inputId = "expand_history",
         NULL,
         icon = icon("expand")
       )
     ),
-    make_table(rounds)
+    make_table(head(rounds, n))
   )
 }
 
@@ -502,7 +531,7 @@ putt_card <- function() {
         sprintf(
           "LONG: %.0f FT",
           max(
-            putts$`Total Distance (yd)`[putts$`Finishing Lie` == "holeCup"] * 3
+            putts$`Total Distance (yd)`[putts$`Finishing Lie` == "Hole"] * 3
           )
         )
       ),
@@ -777,7 +806,7 @@ ui <- page_fluid(
       }
       
       .card-btn-placeholder {
-        height: 4.5rem;
+        height: 4rem;
         margin-bottom: 1rem;
       }
       
@@ -1034,7 +1063,11 @@ ui <- page_fluid(
         tabPanelBody(
           value = "achievements",
           
-          h2("Achievements")
+          layout_columns(
+            col_widths = c(3, 3, 3, 3),
+            
+            holeout_card()
+          )
         ),
         tabPanelBody(
           value = "stats",
@@ -1052,14 +1085,14 @@ server <- function(input, output, session) {
   
   selected_hcp_type <- reactiveVal(NULL)
   
-  active_event <- reactiveVal("History")
+  active_event <- reactiveVal("Recent")
   
   toggle_event <- function(event, hcp_type = NULL) {
     
     if (identical(active_event(), event) && 
         identical(selected_hcp_type(), hcp_type)) {
       
-      active_event("History")
+      active_event("Recent")
       selected_hcp_type(NULL)
       
     } else {
@@ -1125,7 +1158,7 @@ server <- function(input, output, session) {
   })
   
   observeEvent(input$expand_history, {
-    toggle_event("Full_History")
+    toggle_event("Lifetime")
   })
   
   output$detail_card <- renderUI({
@@ -1134,13 +1167,11 @@ server <- function(input, output, session) {
     switch(
       active_event(),
       
-      "History" = {
-        rounds <- history %>% 
-          slice_head(n = 4)
-        history_card(rounds)
+      "Recent" = {
+        history_card(history, 4)
       },
       
-      "Full_History" = {
+      "Lifetime" = {
         history_card(history)
       },
       
@@ -1160,7 +1191,7 @@ server <- function(input, output, session) {
       
       "Putts" = {
         made <- putts %>% 
-          filter(`Finishing Lie` == "holeCup") %>% 
+          filter(`Finishing Lie` == "Hole") %>% 
           select(
             EVENT = "Tournament",
             DATE = "Date",
